@@ -187,9 +187,7 @@ public class StructureDismantler {
      * Checks if a player can break a block at the given position (respects claim systems)
      */
     private static boolean canPlayerBreakBlockAt(Level level, Player player, BlockPos pos) {
-        // Check if the player can interact with this position
-        // This method respects claim systems like FTB Chunks, WorldGuard, etc.
-        return level.mayInteract(player, pos);
+        return BlockProtection.canBreak(level, player, pos);
     }
     
     /**

@@ -31,7 +31,7 @@ minecraft {
             property 'mixin.env.remapRefMap', 'true'
             property 'mixin.env.refMapRemappingFile', "${projectDir}/build/createSrgToMcp/output.srg"
             property 'forge.enabledGameTestNamespaces', 'mbtool'
-            args '--width', '1920', '--height', '1080'
+            args '--width', '1920', '--height', '1080', '--username', 'Dev'
             mods {
                 mbtool {
                     source sourceSets.main
