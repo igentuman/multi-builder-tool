@@ -18,7 +18,7 @@ import appeng.api.stacks.GenericStack;
 import appeng.api.stacks.KeyCounter;
 import appeng.api.storage.MEStorage;
 import appeng.me.cluster.implementations.CraftingCPUCluster;
-import appeng.menu.locator.MenuLocators;
+import appeng.menu.locator.MenuLocator;
 import appeng.menu.me.crafting.CraftAmountMenu;
 import appeng.menu.me.crafting.CraftConfirmMenu;
 import igentuman.mbtool.Mbtool;
@@ -203,8 +203,8 @@ final class StructureCraftingSession implements IActionHost {
                 job.display = "connecting";
                 if (player != null && grid.getCraftingService().isCraftable(resultKey)) {
                     AE2Helper.GridContext terminal = AE2Helper.getPlayerGridContext(player);
-                    if (terminal == null || terminal.grid() != grid || terminal.slot() < 0
-                            || !openConfirmMenu(player, terminal.slot())) {
+                    if (terminal == null || terminal.grid() != grid
+                            || !openConfirmMenu(player, terminal.locator())) {
                         message(player, "message.mbtool.structure_craft.menu_failed");
                         job.finish(CraftingJobLedger.Stage.FAILED);
                     } else {
@@ -230,8 +230,8 @@ final class StructureCraftingSession implements IActionHost {
         stateTicks = 0;
     }
 
-    private boolean openConfirmMenu(ServerPlayer player, int terminalSlot) {
-        CraftAmountMenu.open(player, MenuLocators.forInventorySlot(terminalSlot), resultKey, 1);
+    private boolean openConfirmMenu(ServerPlayer player, MenuLocator locator) {
+        CraftAmountMenu.open(player, locator, resultKey, 1);
         if (!(player.containerMenu instanceof CraftAmountMenu amountMenu)) return false;
         amountMenu.confirm(1, false, false);
         if (!(player.containerMenu instanceof CraftConfirmMenu)) return false;

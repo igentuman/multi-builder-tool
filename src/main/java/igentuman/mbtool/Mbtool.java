@@ -5,10 +5,12 @@ import igentuman.mbtool.client.screen.MultibuilderSelectStructureScreen;
 import igentuman.mbtool.config.MbtoolConfig;
 import igentuman.mbtool.container.MultibuilderContainer;
 import igentuman.mbtool.container.MultibuilderSelectStructureContainer;
+import igentuman.mbtool.integration.ae2.CuriosTerminalMenuLocator;
 import igentuman.mbtool.item.MultibuilderItem;
 import igentuman.mbtool.item.StructureRequestItem;
 import igentuman.mbtool.network.NetworkHandler;
 import igentuman.mbtool.util.MultiblocksProvider;
+import igentuman.mbtool.util.ModUtil;
 import igentuman.mbtool.util.BlockEquivalencyManager;
 import igentuman.nc.handler.config.CommonConfig;
 import net.minecraft.client.gui.screens.MenuScreens;
@@ -74,6 +76,9 @@ public class Mbtool
     private void commonSetup(FMLCommonSetupEvent event) {
         event.enqueueWork(() -> {
             NetworkHandler.registerPackets();
+            if (ModUtil.isAe2Loaded() && ModUtil.isCuriosLoaded()) {
+                CuriosTerminalMenuLocator.register();
+            }
         });
     }
 

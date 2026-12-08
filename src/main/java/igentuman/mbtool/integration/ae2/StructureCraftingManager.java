@@ -68,10 +68,6 @@ public final class StructureCraftingManager {
             player.sendSystemMessage(Component.translatable("message.mbtool.autocrafting_no_grid"));
             return;
         }
-        if (terminal.slot() < 0) {
-            player.sendSystemMessage(Component.translatable("message.mbtool.structure_craft.terminal_slot"));
-            return;
-        }
         CraftingJobLedger ledger = CraftingJobLedger.get(player.server);
         if (ledger.active(player.getUUID(), structure.getName()) != null) {
             player.sendSystemMessage(Component.translatable("message.mbtool.structure_craft.already_running",

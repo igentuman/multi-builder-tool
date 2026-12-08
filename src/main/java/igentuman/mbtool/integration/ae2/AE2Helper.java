@@ -10,6 +10,8 @@ import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.KeyCounter;
 import appeng.api.storage.MEStorage;
 import appeng.items.tools.powered.WirelessTerminalItem;
+import appeng.menu.locator.MenuLocator;
+import appeng.menu.locator.MenuLocators;
 import igentuman.mbtool.integration.curios.CuriosHelper;
 import igentuman.mbtool.util.ModUtil;
 import net.minecraft.server.level.ServerPlayer;
@@ -33,8 +35,7 @@ public class AE2Helper {
         FAILED               // Generic failure
     }
 
-    /** {@code slot} is the terminal's player inventory slot, or -1 when it is equipped as a curio. */
-    record GridContext(IGrid grid, IActionHost actionHost, int slot) {}
+    record GridContext(IGrid grid, IActionHost actionHost, MenuLocator locator) {}
 
     static GridContext getPlayerGridContext(ServerPlayer player) {
         for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
@@ -45,20 +46,22 @@ public class AE2Helper {
                     ItemMenuHost menuHost = terminal.getMenuHost(player, i, itemStack, null);
                     if (menuHost instanceof IActionHost actionHost) {
                         var node = actionHost.getActionableNode();
-                        if (node != null && node.isActive()) return new GridContext(grid, actionHost, i);
+                        if (node != null && node.isActive()) return new GridContext(grid, actionHost, MenuLocators.forInventorySlot(i));
                     }
                 }
             }
         }
         if (ModUtil.isCuriosLoaded()) {
-            for (ItemStack itemStack : CuriosHelper.getEquippedCuriosItems(player)) {
+            for (var slot : CuriosHelper.getEquippedSlots(player)) {
+                ItemStack itemStack = slot.stack();
                 if (itemStack.getItem() instanceof WirelessTerminalItem terminal && terminal.hasPower(player, 1, itemStack)) {
                     IGrid grid = terminal.getLinkedGrid(itemStack, player.level(), player);
                     if (grid != null) {
-                        ItemMenuHost menuHost = terminal.getMenuHost(player, -1, itemStack, null);
+                        var locator = new CuriosTerminalMenuLocator(slot.identifier(), slot.index());
+                        ItemMenuHost menuHost = locator.locate(player, ItemMenuHost.class);
                         if (menuHost instanceof IActionHost actionHost) {
                             var node = actionHost.getActionableNode();
-                            if (node != null && node.isActive()) return new GridContext(grid, actionHost, -1);
+                            if (node != null && node.isActive()) return new GridContext(grid, actionHost, locator);
                         }
                     }
                 }
