@@ -50,7 +50,9 @@ public final class CraftingProgress {
         summaries = Map.copyOf(next);
     }
 
-    public static Summary forStructure(String structure) { return summaries.get(structure); }
+    public static Summary forStructure(String structure) {
+        return structure == null ? null : summaries.get(structure);
+    }
 
     static Summary summarize(List<CompoundTag> records) {
         boolean active = records.stream().anyMatch(job -> job.getBoolean("active"));
@@ -108,10 +110,12 @@ public final class CraftingProgress {
             if (!(stack.getItem() instanceof MultibuilderItem item)) continue;
             MultiblockStructure structure = item.getRuntimeStructure(stack);
             if (structure == null) structure = item.getSelectedStructure(stack);
-            if (structure == null || !shown.add(structure.getName())) continue;
-            Summary summary = forStructure(structure.getName());
+            if (structure == null) continue;
+            String name = structure.getName();
+            if (name == null || !shown.add(name)) continue;
+            Summary summary = forStructure(name);
             if (summary == null) continue;
-            Component title = StructureRequestItem.structureName(structure.getName());
+            Component title = StructureRequestItem.structureName(name);
             List<Component> lines = List.of(title, summary.status(), summary.timing());
             int width = Math.min(mc.getWindow().getGuiScaledWidth() - 16,
                     lines.stream().mapToInt(mc.font::width).max().orElse(120) + 10);
