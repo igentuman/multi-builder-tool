@@ -11,7 +11,7 @@ import net.neoforged.neoforge.items.IItemHandler;
 import org.jetbrains.annotations.Nullable;
 
 import static igentuman.mbtool.Mbtool.MBTOOL;
-import static igentuman.mbtool.Mbtool.MULTIBUILDER_CONTAINER;
+import static igentuman.mbtool.Mbtool.MULTIBUILDER_STRUCTURE_CONTAINER;
 
 public class MultibuilderSelectStructureContainer extends AbstractContainerMenu {
     private final int playerSlot;
@@ -25,7 +25,7 @@ public class MultibuilderSelectStructureContainer extends AbstractContainerMenu 
     }
 
     public MultibuilderSelectStructureContainer(int pContainerId, BlockPos pos, Inventory pPlayerInventory, int slot) {
-        super(MULTIBUILDER_CONTAINER.get(), pContainerId);
+        super(MULTIBUILDER_STRUCTURE_CONTAINER.get(), pContainerId);
         this.playerSlot = slot;
         this.playerInventory = pPlayerInventory;
         ItemStack item = playerInventory.getItem(slot);

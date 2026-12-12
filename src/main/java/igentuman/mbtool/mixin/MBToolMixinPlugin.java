@@ -1,6 +1,7 @@
 package igentuman.mbtool.mixin;
 
 import igentuman.mbtool.util.ModUtil;
+import net.neoforged.fml.loading.LoadingModList;
 import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
@@ -22,6 +23,13 @@ public class MBToolMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        if (mixinClassName.endsWith(".CraftingCPUClusterMixin")
+                || mixinClassName.endsWith(".CraftingCpuLogicMixin")) {
+            return isModPresent("ae2");
+        }
+        if (mixinClassName.contains(".ftbquests.")) {
+            return isModPresent("ftbquests") && isModPresent("ftblibrary");
+        }
         // Check if JEMM is loaded before applying MultiblockWidgetMixin
         /*if (mixinClassName.equals("igentuman.mbtool.mixin.MultiblockWidgetMixin")) {
             return ModUtil.isJEMMLoaded();
@@ -29,6 +37,11 @@ public class MBToolMixinPlugin implements IMixinConfigPlugin {
         
         // Apply all other mixins by default
         return true;
+    }
+
+    private static boolean isModPresent(String modId) {
+        LoadingModList mods = LoadingModList.get();
+        return mods != null && mods.getModFileById(modId) != null;
     }
 
     @Override

@@ -22,11 +22,17 @@ public class PlacedStructuresManager {
      * Add a placed structure to the multibuilder tool's Data Components
      */
     public static void addPlacedStructure(ItemStack multibuilderStack, String structureId, AABB boundingBox, UUID placedBy, int rotation) {
+        addPlacedStructure(multibuilderStack, structureId, boundingBox, placedBy, rotation, java.util.Set.of());
+    }
+
+    public static void addPlacedStructure(ItemStack multibuilderStack, String structureId, AABB boundingBox, UUID placedBy,
+                                          int rotation, java.util.Collection<BlockPos> sharedPositions) {
         if(structureId == null) return;
-        CompoundTag tag = multibuilderStack.getOrDefault(MbtoolDataComponents.PLACED_STRUCTURES.get(), new CompoundTag());
+        CompoundTag existing = multibuilderStack.get(MbtoolDataComponents.PLACED_STRUCTURES.get());
+        CompoundTag tag = existing == null ? new CompoundTag() : existing.copy();
         ListTag structuresList = tag.getList(NBT_KEY, Tag.TAG_COMPOUND);
         
-        PlacedStructure structure = new PlacedStructure(structureId, boundingBox, placedBy, rotation);
+        PlacedStructure structure = new PlacedStructure(structureId, boundingBox, placedBy, rotation, sharedPositions);
         structuresList.add(structure.toNBT());
         
         tag.put(NBT_KEY, structuresList);
@@ -56,25 +62,32 @@ public class PlacedStructuresManager {
      */
     public static PlacedStructure findStructureAt(ItemStack multibuilderStack, BlockPos pos) {
         List<PlacedStructure> structures = getPlacedStructures(multibuilderStack);
+        PlacedStructure sharedMatch = null;
         
         for (PlacedStructure structure : structures) {
             if (structure.contains(pos)) {
-                return structure;
+                if (!structure.isShared(pos)) {
+                    return structure;
+                }
+                if (sharedMatch == null) {
+                    sharedMatch = structure;
+                }
             }
         }
         
-        return null;
+        return sharedMatch;
     }
     
     /**
      * Remove a placed structure from the multibuilder tool's Data Components
      */
     public static boolean removePlacedStructure(ItemStack multibuilderStack, PlacedStructure structureToRemove) {
-        CompoundTag tag = multibuilderStack.get(MbtoolDataComponents.PLACED_STRUCTURES.get());
+        CompoundTag existing = multibuilderStack.get(MbtoolDataComponents.PLACED_STRUCTURES.get());
         
-        if (tag == null || !tag.contains(NBT_KEY)) {
+        if (existing == null || !existing.contains(NBT_KEY)) {
             return false;
         }
+        CompoundTag tag = existing.copy();
         
         ListTag structuresList = tag.getList(NBT_KEY, Tag.TAG_COMPOUND);
         ListTag newStructuresList = new ListTag();

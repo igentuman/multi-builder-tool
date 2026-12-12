@@ -1,5 +1,6 @@
 package igentuman.mbtool.integration.jei;
 
+import igentuman.mbtool.util.ModUtil;
 import igentuman.mbtool.util.MultiblocksProvider;
 import mezz.jei.api.IModPlugin;
 import mezz.jei.api.JeiPlugin;
@@ -36,6 +37,8 @@ public class JEIPlugin implements IModPlugin {
     @Override
     public void onRuntimeAvailable(@NotNull IJeiRuntime runtime) {
         jeiRuntime = runtime;
+        runtime.getIngredientManager().removeIngredientsAtRuntime(mezz.jei.api.constants.VanillaTypes.ITEM_STACK,
+                List.of(new net.minecraft.world.item.ItemStack(igentuman.mbtool.Mbtool.STRUCTURE_REQUEST.get())));
     }
 
     public void registerRecipes(IRecipeRegistration registration) {
@@ -54,7 +57,9 @@ public class JEIPlugin implements IModPlugin {
     @Override
     public void registerRecipeTransferHandlers(@NotNull IRecipeTransferRegistration registration) {
         registration.addRecipeTransferHandler(new MultiblockRecipeHandler(), MultiblockStructureCategory.TYPE);
-        registration.addRecipeTransferHandler(new MultiblockAE2TransferHandler(), MultiblockStructureCategory.TYPE);
+        if (ModUtil.isAe2Loaded()) {
+            JeiAe2Compat.registerTransferHandlers(registration);
+        }
     }
 
     private static List<MultiblockStructureRecipe> loadMultiblockStructures() {

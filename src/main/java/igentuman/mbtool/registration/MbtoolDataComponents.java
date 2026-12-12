@@ -23,6 +23,10 @@ public class MbtoolDataComponents {
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<Boolean>> ME_ACCESS = register("me_access", builder -> builder.persistent(com.mojang.serialization.Codec.BOOL));
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<Boolean>> ME_AUTOCRAFTING = register("me_autocrafting", builder -> builder.persistent(com.mojang.serialization.Codec.BOOL));
 
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<Boolean>> IGNORE_COLLISIONS = register("ignore_collisions", builder -> builder.persistent(com.mojang.serialization.Codec.BOOL));
+
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<String>> REQUEST_STRUCTURE = register("request_structure", builder -> builder.persistent(com.mojang.serialization.Codec.STRING).networkSynchronized(net.minecraft.network.codec.ByteBufCodecs.STRING_UTF8));
+
     private static <T> DeferredHolder<DataComponentType<?>, DataComponentType<T>> register(String name, UnaryOperator<DataComponentType.Builder<T>> builder) {
         return DATA_COMPONENT_TYPES.register(name, () -> builder.apply(DataComponentType.builder()).build());
     }

@@ -47,6 +47,33 @@ public class ItemInventoryHandler extends ItemStackHandler {
     }
 
     @Override
+    protected int getStackLimit(int slot, @NotNull ItemStack stack) {
+        return getSlotLimit(slot);
+    }
+
+    @Override
+    public @NotNull ItemStack extractItem(int slot, int amount, boolean simulate) {
+        if (amount <= 0) return ItemStack.EMPTY;
+        validateSlotIndex(slot);
+        ItemStack existing = stacks.get(slot);
+        if (existing.isEmpty()) return ItemStack.EMPTY;
+        int toExtract = Math.min(amount, existing.getCount());
+        if (existing.getCount() <= toExtract) {
+            if (!simulate) {
+                stacks.set(slot, ItemStack.EMPTY);
+                onContentsChanged(slot);
+                return existing;
+            }
+            return existing.copy();
+        }
+        if (!simulate) {
+            stacks.set(slot, existing.copyWithCount(existing.getCount() - toExtract));
+            onContentsChanged(slot);
+        }
+        return existing.copyWithCount(toExtract);
+    }
+
+    @Override
     public void onContentsChanged(int slot) {
         if (stack != null && provider != null) {
             stack.set(INVENTORY.get(), serializeNBT(provider));

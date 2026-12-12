@@ -1,15 +1,23 @@
 package igentuman.mbtool.client.screen;
 
+import igentuman.mbtool.client.BlockReplacementState;
+import igentuman.mbtool.client.CraftingProgress;
 import igentuman.mbtool.client.gui.BrowserScrollPanel;
+import igentuman.mbtool.client.gui.GuiTheme;
+import igentuman.mbtool.client.gui.ThemedButton;
 import igentuman.mbtool.client.gui.StructureBrowserModel;
 import igentuman.mbtool.client.gui.StructureBrowserModel.Entry;
 import igentuman.mbtool.client.gui.StructureBrowserModel.Folder;
 import igentuman.mbtool.client.render.MultiblockRenderer;
+import igentuman.mbtool.config.MbtoolClientConfig;
 import igentuman.mbtool.config.MbtoolConfig;
 import igentuman.mbtool.container.MultibuilderContainer;
 import igentuman.mbtool.container.MultibuilderSelectStructureContainer;
 import igentuman.mbtool.item.MultibuilderItem;
+import igentuman.mbtool.network.CancelCraftingJobsPacket;
+import igentuman.mbtool.network.RequestStructureCraftPacket;
 import igentuman.mbtool.network.SelectStructurePacket;
+import igentuman.mbtool.network.ToggleIgnoreCollisionsPacket;
 import igentuman.mbtool.network.ToggleMeAccessPacket;
 import igentuman.mbtool.network.ToggleMeAutocraftPacket;
 import igentuman.mbtool.registration.MbtoolDataComponents;
@@ -24,10 +32,12 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.MenuAccess;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -40,6 +50,7 @@ import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 
 import static igentuman.mbtool.util.TextUtils.__;
 
@@ -61,7 +72,7 @@ public class MultibuilderSelectStructureScreen<T extends AbstractContainerMenu> 
     private int totalStructures;
     private int sourceRevision = -1;
     private EditBox search;
-    private MeToggleButton autocraftButton;
+    private ToggleButton autocraftButton;
     private BrowserScrollPanel folderPanel;
     private BrowserScrollPanel grid;
     private MultibuilderScreen inventoryScreen;
@@ -70,6 +81,8 @@ public class MultibuilderSelectStructureScreen<T extends AbstractContainerMenu> 
     private int panelWidth;
     private int panelHeight;
     private int selectedIndex = -1;
+    private int mouseX;
+    private int mouseY;
 
     public MultibuilderSelectStructureScreen(T menu, Inventory inventory, Component title) {
         super(__("gui.mbtool.select_structure"));
@@ -99,22 +112,32 @@ public class MultibuilderSelectStructureScreen<T extends AbstractContainerMenu> 
         int sidebarWidth = Math.min(160, Math.max(80, panelWidth / 5));
         int contentY = panelY + 48;
         int contentHeight = Math.max(24, panelHeight - 74);
-        int gridX = panelX + sidebarWidth + 12;
-        int gridWidth = panelWidth - sidebarWidth - 18;
+        int folderWidth = sidebarWidth + 12;
+        int gridX = panelX + folderWidth + 12;
+        int gridWidth = panelWidth - folderWidth - 18;
         int columns = Math.max(1, (gridWidth - 6) / 100);
         int cardWidth = (gridWidth - 10 - (columns - 1) * 3) / columns;
         int cardHeight = Math.min(132, Math.max(84, cardWidth));
         MultiblockRenderer.setVisiblePreviewCount(columns * (contentHeight / (cardHeight + 3) + 2));
 
-        Button inventoryButton = addRenderableWidget(Button.builder(__("gui.mbtool.inventory"), button -> showInventory())
-                .bounds(panelX + panelWidth - 82, panelY + 5, 76, 20).build());
+        Button inventoryButton = addRenderableWidget(new ThemedButton(panelX + panelWidth - 82, panelY + 5, 76, 20,
+                __("gui.mbtool.inventory"), button -> showInventory()));
         inventoryButton.active = menu instanceof MultibuilderContainer;
         autocraftButton = null;
-        if (meAvailable()) {
-            addRenderableWidget(new MeToggleButton(panelX + panelWidth - 123, panelY + 6, false));
-            autocraftButton = addRenderableWidget(new MeToggleButton(panelX + panelWidth - 104, panelY + 6, true));
+        boolean me = meAvailable();
+        if (me) {
+            addRenderableWidget(new ToggleButton(panelX + panelWidth - 123, panelY + 6, "gui.mbtool.me_access",
+                    "ae2:wireless_terminal", () -> meEnabled(false), () -> toggleMe(false), ChatFormatting.GREEN, false));
+            autocraftButton = addRenderableWidget(new ToggleButton(panelX + panelWidth - 104, panelY + 6, "gui.mbtool.me_autocraft",
+                    "minecraft:crafting_table", () -> meEnabled(true), () -> toggleMe(true), ChatFormatting.AQUA, true));
             autocraftButton.visible = meEnabled(false);
         }
+        addRenderableWidget(new ToggleButton(panelX + panelWidth - (me ? 142 : 104), panelY + 6,
+                "gui.mbtool.ignore_collisions", "minecraft:barrier", this::ignoreCollisions, this::toggleIgnoreCollisions,
+                ChatFormatting.GREEN, false));
+        addRenderableWidget(new ToggleButton(panelX + panelWidth - (me ? 161 : 123), panelY + 6,
+                "gui.mbtool.dark_mode", "D", MbtoolClientConfig::isDarkMode,
+                MbtoolClientConfig::toggleDarkMode, ChatFormatting.GREEN, false));
         search = new EditBox(font, panelX + 7, panelY + 28, panelWidth - 14, 16,
                 __("gui.mbtool.search_structures"));
         search.setMaxLength(128);
@@ -125,8 +148,8 @@ public class MultibuilderSelectStructureScreen<T extends AbstractContainerMenu> 
             applyFilter();
         });
         addRenderableWidget(search);
-        folderPanel = addRenderableWidget(new BrowserScrollPanel(panelX + 6, contentY, sidebarWidth,
-                contentHeight, 1, 16, 1, __("gui.mbtool.folders")) {
+        folderPanel = addRenderableWidget(new BrowserScrollPanel(panelX + 6, contentY, folderWidth,
+                contentHeight, 1, 14, 1, __("gui.mbtool.folders")) {
             @Override
             protected Component entryNarration(int index) {
                 return folderLabel(index);
@@ -135,8 +158,11 @@ public class MultibuilderSelectStructureScreen<T extends AbstractContainerMenu> 
             @Override
             protected void renderEntry(GuiGraphics graphics, int index, int x, int y, int w, int h, boolean hovered) {
                 boolean selected = index == 0 ? folder == null : folders.get(index - 1).id().equals(folder);
-                bevel(graphics, x, y, w, h, selected ? 0xFF8B8B8B : hovered ? 0xFFAAAAAA : 0xFF999999, selected);
-                drawFitted(graphics, folderLabel(index).getString(), x + 4, y + (h - font.lineHeight) / 2 + 1, w - 8,
+                // Rows run up to the scrollbar gutter.
+                bevel(graphics, x, y, w + 1, h, GuiTheme.color(
+                        selected ? 0xFF8B8B8B : hovered ? 0xFFAAAAAA : 0xFF999999,
+                        selected ? 0xFF505050 : hovered ? 0xFF606060 : 0xFF3C3C3C), selected);
+                drawFitted(graphics, folderLabel(index).getString(), x + 4, y + (h - font.lineHeight) / 2 + 1, w - 6,
                         selected ? 0xFFFFFFFF : 0xFFE0E0E0);
             }
 
@@ -159,9 +185,10 @@ public class MultibuilderSelectStructureScreen<T extends AbstractContainerMenu> 
             protected void renderEntry(GuiGraphics graphics, int index, int x, int y, int w, int h, boolean hovered) {
                 Entry<MultiblockStructure> entry = filtered.get(index);
                 boolean selected = entry.sourceIndex() == selectedIndex;
-                bevel(graphics, x, y, w, h, hovered ? 0xFFA0A0A0 : 0xFF8B8B8B, selected);
+                bevel(graphics, x, y, w, h, GuiTheme.color(
+                        hovered ? 0xFFA0A0A0 : 0xFF8B8B8B, hovered ? 0xFF555555 : 0xFF3C3C3C), selected);
                 int previewHeight = h - 29;
-                graphics.fill(x + 3, y + 3, x + w - 3, y + previewHeight, 0xFF686868);
+                graphics.fill(x + 3, y + 3, x + w - 3, y + previewHeight, GuiTheme.color(0xFF686868, 0xFF282828));
                 graphics.enableScissor(x + 3, Math.max(getY(), y + 3), x + w - 3,
                         Math.min(getY() + getHeight(), y + previewHeight));
                 try {
@@ -171,6 +198,22 @@ public class MultibuilderSelectStructureScreen<T extends AbstractContainerMenu> 
                 }
                 drawFitted(graphics, entry.name(), x + 4, y + h - 24, w - 8, 0xFFFFFFFF);
                 drawFitted(graphics, entry.folderName(), x + 4, y + h - 12, w - 8, 0xFFD0D0D0);
+                CraftingProgress.Summary progress = CraftingProgress.forStructure(entry.value().getName());
+                if (progress != null) {
+                    int top = y + previewHeight - 25;
+                    graphics.fill(x + 3, Math.max(top - 2, y + 3), x + w - 3, y + previewHeight, 0xC0000000);
+                    drawFitted(graphics, progress.status().getString(), x + 5, top, w - 10, 0xFFB5FFFF);
+                    drawFitted(graphics, progress.timing().getString(), x + 5, top + 11, w - 10, 0xFFFFFFFF);
+                }
+                if (hovered && craftControlVisible(progress)) renderCraftButton(graphics, x, y, w, progress);
+            }
+
+            @Override
+            protected boolean clickEntry(int index, int x, int y, int w, int h, double mouseX, double mouseY) {
+                CraftingProgress.Summary progress = CraftingProgress.forStructure(filtered.get(index).value().getName());
+                if (!craftControlVisible(progress) || !overCraftButton(x, y, w, mouseX, mouseY)) return false;
+                requestCraft(filtered.get(index));
+                return true;
             }
 
             @Override
@@ -178,8 +221,12 @@ public class MultibuilderSelectStructureScreen<T extends AbstractContainerMenu> 
                 selectStructure(filtered.get(index));
             }
         });
-        addRenderableWidget(Button.builder(__("gui.done"), button -> onClose())
-                .bounds(panelX + panelWidth - 66, panelY + panelHeight - 23, 60, 20).build());
+        addRenderableWidget(new ThemedButton(panelX + panelWidth - 202, panelY + panelHeight - 23, 132, 20,
+                __("gui.mbtool.block_replacements"), button -> {
+            if (minecraft != null) minecraft.setScreen(new BlockReplacementsScreen<>(this));
+        }));
+        addRenderableWidget(new ThemedButton(panelX + panelWidth - 66, panelY + panelHeight - 23, 60, 20,
+                __("gui.done"), button -> onClose()));
         loadStructures();
         folderPanel.setScroll(folderScroll);
         grid.setScroll(gridScroll);
@@ -198,6 +245,17 @@ public class MultibuilderSelectStructureScreen<T extends AbstractContainerMenu> 
         return Component.literal(value.name() + " (" + value.count() + ")");
     }
 
+    public static String structureDisplayName(MultiblockStructure structure) {
+        return displayName(structure.getName());
+    }
+
+    public static String groupDisplayName(String group) {
+        if (group == null || group.isBlank() || MultiblockStructure.DEFAULT_GROUP.equals(group)) {
+            return __("gui.mbtool.ungrouped").getString();
+        }
+        return displayName(group);
+    }
+
     private static String displayName(String key) {
         if (key == null || key.isBlank()) return "";
         String translated = __(key).getString();
@@ -212,8 +270,7 @@ public class MultibuilderSelectStructureScreen<T extends AbstractContainerMenu> 
             MultiblockStructure structure = sourceStructures.get(i);
             String group = structure.getGroup();
             if (group == null || group.isBlank()) group = MultiblockStructure.DEFAULT_GROUP;
-            String groupName = MultiblockStructure.DEFAULT_GROUP.equals(group)
-                    ? __("gui.mbtool.ungrouped").getString() : displayName(group);
+            String groupName = groupDisplayName(group);
             entries.add(new Entry<>(structure, i, displayName(structure.getName()), group, groupName));
         }
         totalStructures = entries.size();
@@ -229,7 +286,11 @@ public class MultibuilderSelectStructureScreen<T extends AbstractContainerMenu> 
         folders = model.folders(query);
         allMatches = model.filter(query, null).size();
         if (grid != null) grid.setItemCount(filtered.size());
-        if (folderPanel != null) folderPanel.setItemCount(folders.size() + 1);
+        if (folderPanel != null) {
+            double folderScroll = folderPanel.getScroll();
+            folderPanel.setItemCount(folders.size() + 1);
+            folderPanel.setScroll(folderScroll);
+        }
     }
 
     private ItemStack toolStack() {
@@ -285,38 +346,105 @@ public class MultibuilderSelectStructureScreen<T extends AbstractContainerMenu> 
         }
     }
 
-    private final class MeToggleButton extends Button {
-        private final boolean autocraft;
+    private boolean ignoreCollisions() {
+        ItemStack stack = toolStack();
+        return stack.getItem() instanceof MultibuilderItem && MultibuilderItem.isIgnoreCollisions(stack);
+    }
+
+    private void toggleIgnoreCollisions() {
+        ItemStack stack = toolStack();
+        if (!(stack.getItem() instanceof MultibuilderItem)) return;
+        boolean enabled = !MultibuilderItem.isIgnoreCollisions(stack);
+        MultibuilderItem.setIgnoreCollisions(stack, enabled);
+        InteractionHand hand = playerSlot == 40 ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
+        PacketDistributor.sendToServer(new ToggleIgnoreCollisionsPacket(enabled, hand));
+    }
+
+    private boolean craftControlVisible(CraftingProgress.Summary progress) {
+        return (meAvailable() && meEnabled(false)) || (progress != null && progress.active());
+    }
+
+    private int craftButtonWidth() {
+        return Math.max(font.width(__("gui.mbtool.craft")), font.width(__("gui.mbtool.crafting.cancel"))) + 8;
+    }
+
+    private boolean overCraftButton(int x, int y, int w, double mouseX, double mouseY) {
+        int left = x + w - craftButtonWidth() - 5;
+        int top = y + 5;
+        return mouseX >= left && mouseX < left + craftButtonWidth() && mouseY >= top && mouseY < top + 13
+                && grid != null && mouseY >= grid.getY() && mouseY < grid.getY() + grid.getHeight();
+    }
+
+    private void renderCraftButton(GuiGraphics graphics, int x, int y, int w, CraftingProgress.Summary progress) {
+        int width = craftButtonWidth();
+        int left = x + w - width - 5;
+        int top = y + 5;
+        boolean hover = overCraftButton(x, y, w, mouseX, mouseY);
+        BrowserScrollPanel.bevel(graphics, left, top, width, 13, hover ? 0xFF5F9EA0 : 0xFF3C6E71, false);
+        graphics.drawCenteredString(font, __(progress != null && progress.active() ? "gui.mbtool.crafting.cancel" : "gui.mbtool.craft"),
+                left + width / 2, top + 3, hover ? 0xFFFFFFA0 : 0xFFFFFFFF);
+    }
+
+    private void requestCraft(Entry<MultiblockStructure> entry) {
+        if (minecraft == null) return;
+        CraftingProgress.Summary progress = CraftingProgress.forStructure(entry.value().getName());
+        if (progress != null && progress.active()) {
+            minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
+            PacketDistributor.sendToServer(new CancelCraftingJobsPacket(entry.value().getName()));
+            return;
+        }
+        if (!(toolStack().getItem() instanceof MultibuilderItem)) return;
+        List<MultiblockStructure> current = MultiblocksProvider.getStructures();
+        if (sourceRevision != MultiblocksProvider.getRevision() || entry.sourceIndex() >= current.size()
+                || current.get(entry.sourceIndex()) != entry.value()) {
+            loadStructures();
+            return;
+        }
+        minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
+        PacketDistributor.sendToServer(new RequestStructureCraftPacket(menu.containerId, playerSlot, entry.sourceIndex(),
+                BlockReplacementState.snapshot()));
+    }
+
+    private final class ToggleButton extends Button {
+        private final String key;
+        private final BooleanSupplier state;
+        private final ChatFormatting enabledColor;
+        private final boolean notice;
         private final ItemStack icon;
+        private final String iconText;
         private Boolean lastEnabled;
 
-        private MeToggleButton(int x, int y, boolean autocraft) {
-            super(x, y, 18, 18, __(autocraft ? "gui.mbtool.me_autocraft" : "gui.mbtool.me_access"),
-                    button -> toggleMe(autocraft), DEFAULT_NARRATION);
-            this.autocraft = autocraft;
-            icon = BuiltInRegistries.ITEM.getOptional(autocraft
-                            ? ResourceLocation.fromNamespaceAndPath("minecraft", "crafting_table")
-                            : ResourceLocation.fromNamespaceAndPath("ae2", "wireless_terminal"))
-                    .map(ItemStack::new).orElse(ItemStack.EMPTY);
+        private ToggleButton(int x, int y, String key, String iconIdOrText, BooleanSupplier state, Runnable toggle,
+                             ChatFormatting enabledColor, boolean notice) {
+            super(x, y, 18, 18, __(key), button -> toggle.run(), DEFAULT_NARRATION);
+            this.key = key;
+            this.state = state;
+            this.enabledColor = enabledColor;
+            this.notice = notice;
+            iconText = iconIdOrText.contains(":") ? null : iconIdOrText;
+            ResourceLocation id = iconText == null ? ResourceLocation.tryParse(iconIdOrText) : null;
+            icon = id == null ? ItemStack.EMPTY : BuiltInRegistries.ITEM.getOptional(id).map(ItemStack::new).orElse(ItemStack.EMPTY);
         }
 
         @Override
         protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-            boolean enabled = meEnabled(autocraft);
+            boolean enabled = state.getAsBoolean();
             if (lastEnabled == null || lastEnabled != enabled) {
-                String key = autocraft ? "gui.mbtool.me_autocraft" : "gui.mbtool.me_access";
                 MutableComponent tooltip = Component.empty().append(getMessage()).append("\n")
                         .append(__(key + ".descr").withStyle(ChatFormatting.GOLD));
-                if (autocraft) tooltip.append("\n")
+                if (notice) tooltip.append("\n")
                         .append(__(key + ".notice").withStyle(ChatFormatting.RED));
                 tooltip.append("\n").append(__(key + (enabled ? ".enabled" : ".disabled"))
-                        .withStyle(enabled ? (autocraft ? ChatFormatting.AQUA : ChatFormatting.GREEN) : ChatFormatting.RED));
+                        .withStyle(enabled ? enabledColor : ChatFormatting.RED));
                 setTooltip(Tooltip.create(tooltip));
                 lastEnabled = enabled;
             }
             BrowserScrollPanel.bevel(graphics, getX(), getY(), width, height,
-                    isHoveredOrFocused() ? 0xFFAAAAAA : enabled ? 0xFF8B8B8B : 0xFFC6C6C6, enabled);
+                    GuiTheme.color(isHoveredOrFocused() ? 0xFFAAAAAA : enabled ? 0xFF8B8B8B : 0xFFC6C6C6,
+                            isHoveredOrFocused() ? 0xFF606060 : enabled ? 0xFF505050 : 0xFF3C3C3C), enabled);
             if (!icon.isEmpty()) graphics.renderItem(icon, getX() + 1, getY() + 1);
+            if (iconText != null) graphics.drawCenteredString(font, iconText,
+                    getX() + width / 2, getY() + (height - font.lineHeight) / 2 + 1, 0xFFFFFFFF);
         }
     }
 
@@ -332,20 +460,23 @@ public class MultibuilderSelectStructureScreen<T extends AbstractContainerMenu> 
     @Override
     public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         renderTransparentBackground(graphics);
-        BrowserScrollPanel.bevel(graphics, panelX, panelY, panelWidth, panelHeight, 0xFFC6C6C6, false);
+        BrowserScrollPanel.bevel(graphics, panelX, panelY, panelWidth, panelHeight,
+                GuiTheme.color(0xFFC6C6C6, 0xFF383838), false);
         drawFitted(graphics, title.getString(), panelX + 7, panelY + 11,
-                panelWidth - (meAvailable() ? 139 : 98), 0xFF404040, false);
+                panelWidth - (meAvailable() ? 177 : 136), GuiTheme.labelColor(), false);
     }
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        this.mouseX = mouseX;
+        this.mouseY = mouseY;
         ItemStack stack = toolStack();
         selectedIndex = stack.has(MbtoolDataComponents.RUNTIME_STRUCTURE.get())
                 ? -1 : stack.getOrDefault(MbtoolDataComponents.STRUCTURE_RECIPE.get(), -1);
         if (autocraftButton != null) autocraftButton.visible = meEnabled(false);
         super.render(graphics, mouseX, mouseY, partialTick);
         drawFitted(graphics, __("gui.mbtool.structure_count", filtered.size(), totalStructures).getString(),
-                panelX + 7, panelY + panelHeight - 16, panelWidth - 80, 0xFF404040, false);
+                panelX + 7, panelY + panelHeight - 16, panelWidth - 214, GuiTheme.labelColor(), false);
         if (filtered.isEmpty()) graphics.drawCenteredString(font, __("gui.mbtool.no_matching_structures"),
                 grid.getX() + grid.getWidth() / 2, grid.getY() + grid.getHeight() / 2, 0xFFFFFFFF);
         renderBrowserTooltip(graphics, mouseX, mouseY);
@@ -353,7 +484,19 @@ public class MultibuilderSelectStructureScreen<T extends AbstractContainerMenu> 
 
     private void renderBrowserTooltip(GuiGraphics graphics, int mouseX, int mouseY) {
         int index = grid.hoveredIndex(mouseX, mouseY);
-        if (index >= 0) {
+        CraftingProgress.Summary hoveredProgress = index < 0 ? null
+                : CraftingProgress.forStructure(filtered.get(index).value().getName());
+        if (index >= 0 && craftControlVisible(hoveredProgress)
+                && overCraftButton(grid.entryX(index), grid.entryY(index), grid.getCellWidth(), mouseX, mouseY)) {
+            if (hoveredProgress != null && hoveredProgress.active()) {
+                graphics.renderComponentTooltip(font, List.of(hoveredProgress.status(), hoveredProgress.timing(),
+                        __("gui.mbtool.crafting.cancel.descr").withStyle(ChatFormatting.GOLD)), mouseX, mouseY);
+                return;
+            }
+            graphics.renderComponentTooltip(font, List.of(__("gui.mbtool.craft"),
+                    __("gui.mbtool.craft.descr").withStyle(ChatFormatting.GOLD),
+                    __("gui.mbtool.craft.notice").withStyle(ChatFormatting.GRAY)), mouseX, mouseY);
+        } else if (index >= 0) {
             Entry<MultiblockStructure> entry = filtered.get(index);
             MultiblockStructure structure = entry.value();
             List<Component> tooltip = new ArrayList<>();
@@ -402,7 +545,7 @@ public class MultibuilderSelectStructureScreen<T extends AbstractContainerMenu> 
             search.keyPressed(key, scanCode, modifiers);
             return true;
         }
-        if (minecraft != null && minecraft.options.keyInventory.matches(key, scanCode)) {
+        if (minecraft != null && minecraft.options.keyInventory.matches(key, scanCode) && !search.isFocused()) {
             onClose();
             return true;
         }

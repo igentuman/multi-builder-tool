@@ -1,9 +1,15 @@
 package igentuman.mbtool;
 
+import igentuman.mbtool.config.MbtoolClientConfig;
 import igentuman.mbtool.config.MbtoolConfig;
+import igentuman.mbtool.network.SyncBlockEquivalencyPacket;
+import net.minecraft.server.MinecraftServer;
+import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.server.ServerLifecycleHooks;
 import igentuman.mbtool.container.MultibuilderContainer;
 import igentuman.mbtool.container.MultibuilderSelectStructureContainer;
 import igentuman.mbtool.item.MultibuilderItem;
+import igentuman.mbtool.item.StructureRequestItem;
 import igentuman.mbtool.registration.MbtoolDataComponents;
 import igentuman.mbtool.util.MultiblocksProvider;
 import igentuman.mbtool.util.BlockEquivalencyManager;
@@ -40,6 +46,8 @@ public class Mbtool
     public static final Item.Properties ONE_ITEM_PROPERTIES = new Item.Properties().stacksTo(1);
     public static final DeferredRegister<MenuType<?>> CONTAINERS = DeferredRegister.create(Registries.MENU, MODID);
     public static final DeferredHolder<Item, MultibuilderItem> MBTOOL = ITEMS.register("mbtool", () -> new MultibuilderItem(ONE_ITEM_PROPERTIES));
+    public static final DeferredHolder<Item, StructureRequestItem> STRUCTURE_REQUEST = ITEMS.register("structure_request",
+            () -> new StructureRequestItem(new Item.Properties()));
     public static final DeferredHolder<MenuType<?>, MenuType<MultibuilderContainer>> MULTIBUILDER_CONTAINER = CONTAINERS.register("mbtool_container",
             () -> IMenuTypeExtension.create((windowId, inv, data) -> new MultibuilderContainer(windowId, data.readBlockPos(), inv, data.readInt())));
     public static final DeferredHolder<MenuType<?>, MenuType<MultibuilderSelectStructureContainer>> MULTIBUILDER_STRUCTURE_CONTAINER = CONTAINERS.register("mbtool_structure_container",
@@ -57,14 +65,22 @@ public class Mbtool
         
         // Register configuration
         MbtoolConfig.register(modContainer);
+        MbtoolClientConfig.register(modContainer);
 
         NeoForge.EVENT_BUS.register(this);
     }
     
     public void onModConfigEvent(final ModConfigEvent event) {
-        if (event.getConfig().getType() == ModConfig.Type.COMMON) {
-            // Reinitialize block equivalency manager when config changes
-            BlockEquivalencyManager.reinitialize();
+        if (event.getConfig().getSpec() == MbtoolConfig.SPEC) {
+            MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
+            if (server == null) {
+                BlockEquivalencyManager.reinitialize();
+            } else {
+                server.execute(() -> {
+                    BlockEquivalencyManager.reinitialize();
+                    PacketDistributor.sendToAllPlayers(SyncBlockEquivalencyPacket.snapshot());
+                });
+            }
         }
     }
 

@@ -22,7 +22,7 @@ public class DismantleStructurePacket implements CustomPacketPayload {
 
     public static final StreamCodec<RegistryFriendlyByteBuf, DismantleStructurePacket> STREAM_CODEC = StreamCodec.composite(
         BlockPos.STREAM_CODEC, DismantleStructurePacket::targetPos,
-        ByteBufCodecs.VAR_INT.map(i -> InteractionHand.values()[i], InteractionHand::ordinal), DismantleStructurePacket::hand,
+        ByteBufCodecs.VAR_INT.map(i -> InteractionHand.values()[Math.floorMod(i, InteractionHand.values().length)], InteractionHand::ordinal), DismantleStructurePacket::hand,
         DismantleStructurePacket::new
     );
 

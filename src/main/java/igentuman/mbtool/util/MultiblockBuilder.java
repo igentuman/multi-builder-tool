@@ -2,6 +2,7 @@ package igentuman.mbtool.util;
 
 import igentuman.mbtool.config.MbtoolConfig;
 import igentuman.mbtool.integration.ae2.AE2Helper;
+import igentuman.mbtool.integration.ae2.StructureCraftingManager;
 import igentuman.mbtool.item.MultibuilderItem;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -23,8 +24,10 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.items.IItemHandler;
 
-import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -42,15 +45,60 @@ public class MultiblockBuilder {
      */
     public static BuildResult buildMultiblock(Level level, Player player, ItemStack multibuilderStack, 
                                             MultiblockStructure structure, BlockPos centerPos, int rotation) {
-        
+        return buildMultiblock(level, player, multibuilderStack, structure, centerPos, rotation, BlockReplacementPreferences.EMPTY);
+    }
+
+    public static BuildResult buildMultiblock(Level level, Player player, ItemStack multibuilderStack,
+                                              MultiblockStructure structure, BlockPos centerPos, int rotation,
+                                              BlockReplacementPreferences preferences) {
         if (level.isClientSide) {
             return new BuildResult(false, Component.literal("Cannot build on client side"));
         }
-        
+
+        List<BlockReplacementPreferences.Group> replacementGroups = BlockEquivalencyManager.getGroups();
+        preferences = preferences.validated(replacementGroups);
         boolean isCreative = player.isCreative();
-        
+        boolean ignoreCollisions = MultibuilderItem.isIgnoreCollisions(multibuilderStack);
+
+        // Validate every position first; occupied positions are skipped when collisions are ignored.
+        Set<BlockPos> skippedPositions = new HashSet<>();
+        Set<BlockPos> skippedWorldPositions = new HashSet<>();
+        for (Map.Entry<BlockPos, BlockState> entry : structure.getBlocks().entrySet()) {
+            BlockPos relativePos = entry.getKey();
+            BlockState blockState = entry.getValue();
+
+            if (blockState.isAir()) {
+                continue;
+            }
+
+            BlockPos worldPos = centerPos.offset(rotateBlockPos(relativePos, structure, rotation));
+
+            if (level.isOutsideBuildHeight(worldPos)) {
+                return new BuildResult(false, Component.translatable("message.mbtool.outside_build_height",
+                    worldPos.getX(), worldPos.getY(), worldPos.getZ()));
+            }
+
+            if (!level.getBlockState(worldPos).canBeReplaced()) {
+                if (ignoreCollisions) {
+                    skippedPositions.add(relativePos);
+                    skippedWorldPositions.add(worldPos.immutable());
+                    continue;
+                }
+                return new BuildResult(false, Component.translatable("message.mbtool.cannot_place_at",
+                    worldPos.getX(), worldPos.getY(), worldPos.getZ()));
+            }
+
+            if (!level.mayInteract(player, worldPos)) {
+                return new BuildResult(false, Component.translatable("message.mbtool.cannot_place_protected",
+                    worldPos.getX(), worldPos.getY(), worldPos.getZ()));
+            }
+        }
+
         // Calculate required materials
-        Map<Block, Integer> requiredBlocks = calculateRequiredBlocks(structure);
+        Map<Block, Integer> requiredBlocks = calculateRequiredBlocks(structure, skippedPositions);
+        if (requiredBlocks.isEmpty()) {
+            return new BuildResult(false, Component.translatable("message.mbtool.nothing_to_place"));
+        }
         
         // Calculate total energy cost
         int totalEnergyCost = requiredBlocks.values().stream().mapToInt(Integer::intValue).sum() * MbtoolConfig.getEnergyPerBlock();
@@ -114,15 +162,30 @@ public class MultiblockBuilder {
                 BlockPos relativePos = entry.getKey();
                 BlockState blockState = entry.getValue();
 
-                if (blockState.isAir()) {
+                if (blockState.isAir() || skippedPositions.contains(relativePos)) {
                     continue;
                 }
 
                 Block requiredBlock = blockState.getBlock();
                 Block chosenBlock = null;
 
-                // 1. Try exact block in inventory
-                for (int i = 0; i < tempSlotCounts.length; i++) {
+                Block preferred = preferences.preferred(requiredBlock, replacementGroups);
+                if (preferred != null) {
+                    for (int i = 0; i < tempSlotCounts.length; i++) {
+                        if (tempSlotBlocks[i] == preferred && tempSlotCounts[i] > 0) {
+                            tempSlotCounts[i]--;
+                            chosenBlock = preferred;
+                            break;
+                        }
+                    }
+                    if (chosenBlock == null && hasME && tempAe2Counts.getOrDefault(preferred, 0) > 0) {
+                        tempAe2Counts.merge(preferred, -1, Integer::sum);
+                        blocksFromAE2ToExtract.merge(preferred, 1, Integer::sum);
+                        chosenBlock = preferred;
+                    }
+                }
+
+                for (int i = 0; chosenBlock == null && i < tempSlotCounts.length; i++) {
                     if (tempSlotBlocks[i] == requiredBlock && tempSlotCounts[i] > 0) {
                         tempSlotCounts[i]--;
                         chosenBlock = requiredBlock;
@@ -130,7 +193,6 @@ public class MultiblockBuilder {
                     }
                 }
 
-                // 2. Try equivalent block in inventory
                 if (chosenBlock == null) {
                     Set<Block> equivalents = BlockEquivalencyManager.getEquivalentBlocks(requiredBlock);
                     for (int i = 0; i < tempSlotCounts.length; i++) {
@@ -143,7 +205,6 @@ public class MultiblockBuilder {
                     }
                 }
 
-                // 3. Try exact block from AE2
                 if (chosenBlock == null && hasME) {
                     int ae2Count = tempAe2Counts.getOrDefault(requiredBlock, 0);
                     if (ae2Count > 0) {
@@ -153,7 +214,6 @@ public class MultiblockBuilder {
                     }
                 }
 
-                // 3b. Try equivalent block from AE2
                 if (chosenBlock == null && hasME) {
                     Set<Block> equivalents = BlockEquivalencyManager.getEquivalentBlocks(requiredBlock);
                     for (Block equivalent : equivalents) {
@@ -169,7 +229,6 @@ public class MultiblockBuilder {
                     }
                 }
 
-                // 4. Missing
                 if (chosenBlock == null) {
                     missingBlocks.put(requiredBlock, missingBlocks.getOrDefault(requiredBlock, 0) + 1);
                 } else {
@@ -177,10 +236,12 @@ public class MultiblockBuilder {
                 }
             }
 
-            // If there are missing blocks, attempt autocrafting if enabled
             if (!missingBlocks.isEmpty()) {
                 if (isMeAutocraftingEnabled(multibuilderStack)) {
-                    return attemptAutocrafting((ServerPlayer) player, missingBlocks);
+                    // Use the same combined request and AE2 confirmation as the GUI Craft button.
+                    // Include stored ME materials so AE2 can reserve them as part of the plan.
+                    StructureCraftingManager.request((ServerPlayer) player, multibuilderStack, structure, requiredBlocks, preferences);
+                    return new BuildResult(false, null);
                 } else {
                     Map.Entry<Block, Integer> first = missingBlocks.entrySet().iterator().next();
                     return new BuildResult(false, Component.translatable("message.mbtool.insufficient_blocks",
@@ -189,34 +250,28 @@ public class MultiblockBuilder {
             }
         }
         
+        Map<BlockPos, BlockState> placements = new LinkedHashMap<>();
         for (Map.Entry<BlockPos, BlockState> entry : structure.getBlocks().entrySet()) {
             BlockPos relativePos = entry.getKey();
-            BlockState blockState = entry.getValue();
-            
-            // Skip air blocks in the structure
-            if (blockState.isAir()) {
-                continue;
+            BlockState state = entry.getValue();
+            if (state.isAir() || skippedPositions.contains(relativePos)) continue;
+
+            BlockPos worldPos = centerPos.offset(rotateBlockPos(relativePos, structure, rotation));
+            BlockState finalState = rotateBlockState(state, rotation);
+            // Creative placement uses the same preference without requiring materials.
+            Block replacement = isCreative
+                    ? preferences.preferred(state.getBlock(), replacementGroups)
+                    : plannedReplacements.get(relativePos);
+            if (replacement != null && replacement != finalState.getBlock()) {
+                finalState = createReplacementBlockState(finalState, replacement);
             }
-            
-            // Apply rotation to position and block state
-            BlockPos rotatedRelativePos = rotateBlockPos(relativePos, structure, rotation);
-            BlockPos worldPos = centerPos.offset(rotatedRelativePos);
-            BlockState currentState = level.getBlockState(worldPos);
-            BlockState rotatedBlockState = rotateBlockState(blockState, rotation);
-            
-            // Check if we can place the block here
-            if (!currentState.canBeReplaced() || !canPlayerPlaceBlockAt(level, player, worldPos, blockState)) {
-                return new BuildResult(false, Component.translatable("message.mbtool.cannot_place_at", 
-                    worldPos.getX(), worldPos.getY(), worldPos.getZ()));
+            if (!BlockProtection.canPlace(level, player, worldPos, finalState)) {
+                return new BuildResult(false, Component.translatable("message.mbtool.cannot_place_protected",
+                        worldPos.getX(), worldPos.getY(), worldPos.getZ()));
             }
-            
-            // Check if the player can place blocks at this position (respects claims)
-            if (!canPlayerPlaceBlockAt(level, player, worldPos, rotatedBlockState)) {
-                return new BuildResult(false, Component.translatable("message.mbtool.cannot_place_protected", 
-                    worldPos.getX(), worldPos.getY(), worldPos.getZ()));
-            }
+            placements.put(worldPos, finalState);
         }
-        
+
         // All checks passed, start building
         int blocksPlaced = 0;
         
@@ -245,30 +300,10 @@ public class MultiblockBuilder {
             }
         }
         
-        // Place blocks
-        for (Map.Entry<BlockPos, BlockState> entry : structure.getBlocks().entrySet()) {
-            BlockPos relativePos = entry.getKey();
-            BlockState blockState = entry.getValue();
-            
-            // Skip air blocks
-            if (blockState.isAir()) {
-                continue;
-            }
-            
-            // Apply rotation to position and block state
-            BlockPos rotatedRelativePos = rotateBlockPos(relativePos, structure, rotation);
-            BlockPos worldPos = centerPos.offset(rotatedRelativePos);
-            BlockState rotatedBlockState = rotateBlockState(blockState, rotation);
-            
-            // Apply block replacement if needed (skip for creative mode)
-            BlockState finalBlockState = rotatedBlockState;
-            if (!isCreative) {
-                Block replacementBlock = plannedReplacements.get(relativePos);
-                if (replacementBlock != null && replacementBlock != rotatedBlockState.getBlock()) {
-                    finalBlockState = createReplacementBlockState(rotatedBlockState, replacementBlock);
-                }
-            }
-            
+        for (Map.Entry<BlockPos, BlockState> entry : placements.entrySet()) {
+            BlockPos worldPos = entry.getKey();
+            BlockState finalBlockState = entry.getValue();
+
             // Place the block using player-respecting method
             if (placeBlockAsPlayer(level, player, worldPos, finalBlockState)) {
                 blocksPlaced++;
@@ -292,7 +327,7 @@ public class MultiblockBuilder {
         if (blocksPlaced > 0) {
             AABB structureBounds = calculateStructureBounds(structure, centerPos, rotation);
             PlacedStructuresManager.addPlacedStructure(multibuilderStack, structure.getName(), 
-                structureBounds, player.getUUID(), rotation);
+                structureBounds, player.getUUID(), rotation, skippedWorldPositions);
         }
         
         // Spawn smoke particles around the built structure
@@ -307,62 +342,21 @@ public class MultiblockBuilder {
         }
         
         String structureName = structure.getName() != null ? structure.getName() : "mbtool.structure.unknown";
+        if (!skippedPositions.isEmpty()) {
+            return new BuildResult(true, Component.translatable("message.mbtool.multiblock_built_shared",
+                blocksPlaced, Component.translatable(structureName), skippedPositions.size()));
+        }
         return new BuildResult(true, Component.translatable("message.mbtool.multiblock_built",
             blocksPlaced, Component.translatable(structureName)));
     }
 
     private static boolean isMeAutocraftingEnabled(ItemStack multibuilderStack) {
-        if (!ModUtil.isAe2Loaded()) return false;
+        if (!ModUtil.isAe2Loaded() || !MbtoolConfig.isAe2IntegrationEnabled()) return false;
         return MultibuilderItem.isMeAutocraftingEnabled(multibuilderStack);
     }
 
-    /**
-     * Attempts to request autocrafting for all missing blocks via the ME network.
-     * This method is fully non-blocking — it starts async calculations and polls
-     * for results on subsequent build attempts.
-     */
-    private static BuildResult attemptAutocrafting(ServerPlayer player, Map<Block, Integer> missingBlocks) {
-        boolean anyCalculating = false;
-        boolean anySubmitted = false;
-        boolean anyNewlyStarted = false;
-        java.util.List<Block> unrequestable = new ArrayList<>();
-
-        for (Map.Entry<Block, Integer> missing : missingBlocks.entrySet()) {
-            Block block = missing.getKey();
-            int amount = missing.getValue();
-
-            // First, check if there's already a tracked request for this block
-            if (AutocraftTracker.hasActiveRequest(player.getUUID(), block)) {
-                anyCalculating = true;
-                continue;
-            }
-
-            // No existing request — start a new async calculation
-            AE2Helper.AutocraftResult result = AE2Helper.startCraftingCalculation(player, block, amount);
-            if (result == AE2Helper.AutocraftResult.CALCULATING) {
-                anyNewlyStarted = true;
-            } else if (result == AE2Helper.AutocraftResult.ALREADY_REQUESTING) {
-                anySubmitted = true; // ME network is already crafting this
-            } else if (result == AE2Helper.AutocraftResult.NO_PATTERN) {
-                unrequestable.add(block);
-            }
-            // NO_GRID, FAILED — silently skip, will be reported below
-        }
-
-        if (!unrequestable.isEmpty()) {
-            return new BuildResult(false, Component.translatable("message.mbtool.autocrafting_no_pattern",
-                    unrequestable.get(0).getName()));
-        } else if (anyCalculating || anyNewlyStarted) {
-            return new BuildResult(false, Component.translatable("message.mbtool.crafting_in_progress"), true);
-        } else if (anySubmitted) {
-            return new BuildResult(false, Component.translatable("message.mbtool.autocrafting_requested"));
-        }
-
-        return new BuildResult(false, Component.translatable("message.mbtool.autocrafting_failed"));
-    }
-
     private static boolean isAllowedMEAccess(ItemStack multibuilderStack) {
-        if (!ModUtil.isAe2Loaded()) {
+        if (!ModUtil.isAe2Loaded() || !MbtoolConfig.isAe2IntegrationEnabled()) {
             return false;
         }
         if (multibuilderStack.getItem() instanceof MultibuilderItem item) {
@@ -380,21 +374,7 @@ public class MultiblockBuilder {
     }
 
     /**
-     * Checks if a player can place a block at the given position (respects claim systems)
-     * @param level The world level
-     * @param player The player attempting to place the block
-     * @param pos The position to check
-     * @param blockState The block state to place
-     * @return true if the player can place the block, false otherwise
-     */
-    private static boolean canPlayerPlaceBlockAt(Level level, Player player, BlockPos pos, BlockState blockState) {
-        // Check if the player can interact with this position
-        // This method respects claim systems like FTB Chunks, WorldGuard, etc.
-        return level.mayInteract(player, pos);
-    }
-    
-    /**
-     * Places a block as if the player placed it, respecting claim systems and protection mods
+     * Places a block already approved by the protection preflight and notifies its placement callback.
      * @param level The world level
      * @param player The player placing the block
      * @param pos The position to place the block
@@ -402,11 +382,6 @@ public class MultiblockBuilder {
      * @return true if the block was successfully placed, false otherwise
      */
     private static boolean placeBlockAsPlayer(Level level, Player player, BlockPos pos, BlockState blockState) {
-        // First check if the player can place the block at this position
-        if (!canPlayerPlaceBlockAt(level, player, pos, blockState)) {
-            return false;
-        }
-        
         // Place the block with proper flags (3 = update neighbors and clients)
         boolean success = level.setBlock(pos, blockState, 3);
         
@@ -521,11 +496,12 @@ public class MultiblockBuilder {
     /**
      * Calculate required blocks for the structure
      */
-    private static Map<Block, Integer> calculateRequiredBlocks(MultiblockStructure structure) {
+    private static Map<Block, Integer> calculateRequiredBlocks(MultiblockStructure structure, Set<BlockPos> skippedPositions) {
         Map<Block, Integer> requiredBlocks = new HashMap<>();
         
-        for (BlockState blockState : structure.getBlocks().values()) {
-            if (!blockState.isAir()) {
+        for (Map.Entry<BlockPos, BlockState> entry : structure.getBlocks().entrySet()) {
+            BlockState blockState = entry.getValue();
+            if (!blockState.isAir() && !skippedPositions.contains(entry.getKey())) {
                 Block block = blockState.getBlock();
                 requiredBlocks.put(block, requiredBlocks.getOrDefault(block, 0) + 1);
             }

@@ -6,6 +6,7 @@ import mezz.jei.api.gui.ingredient.IRecipeSlotsView;
 import mezz.jei.api.recipe.RecipeType;
 import mezz.jei.api.recipe.transfer.IRecipeTransferError;
 import mezz.jei.api.recipe.transfer.IRecipeTransferHandler;
+import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.ItemStack;
@@ -39,6 +40,10 @@ public class MultiblockRecipeHandler implements IRecipeTransferHandler<Multibuil
 
     @Override
     public @Nullable IRecipeTransferError transferRecipe(MultibuilderContainer container, MultiblockStructureRecipe recipe, IRecipeSlotsView recipeSlots, Player player, boolean maxTransfer, boolean doTransfer) {
+        var connection = Minecraft.getInstance().getConnection();
+        if (connection == null || !connection.hasChannel(PacketJeiRecipeTransfer.TYPE)) {
+            return UNSUPPORTED_BY_SERVER;
+        }
         if (!doTransfer) {
             return checkIngredients(recipe, player);
         }
@@ -70,6 +75,13 @@ public class MultiblockRecipeHandler implements IRecipeTransferHandler<Multibuil
         }
         return found >= required.getCount();
     }
+
+    private static final IRecipeTransferError UNSUPPORTED_BY_SERVER = new IRecipeTransferError() {
+        @Override
+        public Type getType() {
+            return Type.INTERNAL;
+        }
+    };
 
     private static class MultiblockRecipeTransferError implements IRecipeTransferError {
         @Override

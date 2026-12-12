@@ -12,6 +12,9 @@ description='''
 Build multiblocks in one click!
 '''
 
+[[mixins]]
+config="mbtool.mixins.json"
+
 [[dependencies.mbtool]]
 modId="neoforge" 
 mandatory=true 
@@ -23,4 +26,16 @@ modId="minecraft"
 mandatory=true
 versionRange="[1.21.1,)"
 ordering="NONE"
+side="BOTH"
+[[dependencies.mbtool]]
+modId="ftbquests"
+type="optional"
+versionRange="[2101.1.36,)"
+ordering="AFTER"
+side="BOTH"
+[[dependencies.mbtool]]
+modId="ftblibrary"
+type="optional"
+versionRange="[2101.1.37,)"
+ordering="AFTER"
 side="BOTH"

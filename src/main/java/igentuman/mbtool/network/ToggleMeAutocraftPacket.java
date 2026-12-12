@@ -19,7 +19,7 @@ public class ToggleMeAutocraftPacket implements CustomPacketPayload {
 
     public static final StreamCodec<RegistryFriendlyByteBuf, ToggleMeAutocraftPacket> STREAM_CODEC = StreamCodec.composite(
         ByteBufCodecs.BOOL, ToggleMeAutocraftPacket::meAutocrafting,
-        ByteBufCodecs.VAR_INT.map(i -> InteractionHand.values()[i], InteractionHand::ordinal), ToggleMeAutocraftPacket::hand,
+        ByteBufCodecs.VAR_INT.map(i -> InteractionHand.values()[Math.floorMod(i, InteractionHand.values().length)], InteractionHand::ordinal), ToggleMeAutocraftPacket::hand,
         ToggleMeAutocraftPacket::new
     );
 

@@ -1,6 +1,7 @@
 package igentuman.mbtool.network;
 
 import igentuman.mbtool.Mbtool;
+import igentuman.mbtool.util.BlockReplacementPreferences;
 import igentuman.mbtool.registration.MbtoolDataComponents;
 import igentuman.mbtool.util.MultiblocksProvider;
 import igentuman.mbtool.util.MultiblockStructure;
@@ -27,18 +28,29 @@ public class SyncMultibuilderParamsPacket implements CustomPacketPayload {
     public static final StreamCodec<RegistryFriendlyByteBuf, SyncMultibuilderParamsPacket> STREAM_CODEC = StreamCodec.composite(
         ByteBufCodecs.INT, SyncMultibuilderParamsPacket::recipeIndex,
         ByteBufCodecs.INT, SyncMultibuilderParamsPacket::rotation,
-        ByteBufCodecs.VAR_INT.map(i -> InteractionHand.values()[i], InteractionHand::ordinal), SyncMultibuilderParamsPacket::hand,
+        ByteBufCodecs.VAR_INT.map(i -> InteractionHand.values()[Math.floorMod(i, InteractionHand.values().length)], InteractionHand::ordinal), SyncMultibuilderParamsPacket::hand,
+        BlockReplacementPreferences.STREAM_CODEC, SyncMultibuilderParamsPacket::preferences,
         SyncMultibuilderParamsPacket::new
     );
 
     private final int recipeIndex;
     private final int rotation;
     private final InteractionHand hand;
+    private final BlockReplacementPreferences preferences;
     
     public SyncMultibuilderParamsPacket(int recipeIndex, int rotation, InteractionHand hand) {
+        this(recipeIndex, rotation, hand, BlockReplacementPreferences.EMPTY);
+    }
+
+    public SyncMultibuilderParamsPacket(int recipeIndex, int rotation, InteractionHand hand, BlockReplacementPreferences preferences) {
         this.recipeIndex = recipeIndex;
         this.rotation = rotation;
         this.hand = hand;
+        this.preferences = preferences;
+    }
+
+    public BlockReplacementPreferences preferences() {
+        return preferences;
     }
     
     @Override
@@ -68,20 +80,19 @@ public class SyncMultibuilderParamsPacket implements CustomPacketPayload {
                 return;
             }
             
-            // Update the server-side ItemStack with client parameters
-            itemStack.set(MbtoolDataComponents.STRUCTURE_RECIPE.get(), this.recipeIndex);
-            itemStack.set(MbtoolDataComponents.STRUCTURE_ROTATION.get(), this.rotation);
-            
             // Ensure structures are loaded on server
             if (MultiblocksProvider.structures.isEmpty()) {
                 MultiblocksProvider.getStructures();
             }
             
-            // Validate recipe index
-            if (this.recipeIndex < 0 || this.recipeIndex >= MultiblocksProvider.structures.size()) {
+            if (this.rotation < 0 || this.rotation > 3
+                    || this.recipeIndex < 0 || this.recipeIndex >= MultiblocksProvider.structures.size()) {
                 player.sendSystemMessage(Component.translatable("message.mbtool.invalid_recipe"));
                 return;
             }
+
+            itemStack.set(MbtoolDataComponents.STRUCTURE_RECIPE.get(), this.recipeIndex);
+            itemStack.set(MbtoolDataComponents.STRUCTURE_ROTATION.get(), this.rotation);
             
             // Get the structure
             MultiblockStructure structure = MultiblocksProvider.structures.get(this.recipeIndex);
@@ -99,8 +110,10 @@ public class SyncMultibuilderParamsPacket implements CustomPacketPayload {
             
             // Attempt to build the multiblock
             MultiblockBuilder.BuildResult result = MultiblockBuilder.buildMultiblock(
-                player.level(), player, itemStack, structure, buildPos, this.rotation);
+                player.level(), player, itemStack, structure, buildPos, this.rotation, this.preferences);
             
+            if (result.getMessage() == null) return;
+
             // Send result message to player
             if (result.isShowAsTitle()) {
                 player.connection.send(new net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket(Component.empty()));
