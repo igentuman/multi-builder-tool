@@ -88,6 +88,10 @@ public class StructureDismantler {
             
             // Only add blocks that match the original structure or are reasonable substitutes
             if (shouldDismantleBlock(originalBlockState, currentState)) {
+                if (!canPlayerBreakBlockAt(level, player, worldPos)) {
+                    cantBreakProtectedBlock(worldPos);
+                }
+
                 blocksToRemove.add(worldPos);
                 
                 // Use getDrops to handle blocks with NBT data correctly
@@ -101,6 +105,10 @@ public class StructureDismantler {
                 Set<Block> equivalents = getEquivalentBlocks(originalBlockState.getBlock());
                 for (Block equivalent : equivalents) {
                     if (shouldDismantleBlock(originalBlockState, equivalent.defaultBlockState())) {
+                        if (!canPlayerBreakBlockAt(level, player, worldPos)) {
+                            cantBreakProtectedBlock(worldPos);
+                        }
+
                         blocksToRemove.add(worldPos);
                         List<ItemStack> drops = Block.getDrops(currentState, (ServerLevel) level, worldPos, level.getBlockEntity(worldPos));
                         for (ItemStack drop : drops) {
@@ -296,5 +304,10 @@ public class StructureDismantler {
         public Component getMessage() {
             return message;
         }
+    }
+
+    private static DismantleResult cantBreakProtectedBlock(BlockPos pos) {
+        return new DismantleResult(false, Component.translatable("message.mbtool.cannot_break_protected",
+                pos.getX(), pos.getY(), pos.getZ()));
     }
 }
