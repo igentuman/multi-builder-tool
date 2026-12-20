@@ -101,6 +101,8 @@
   "message.mbtool.dismantling_cancelled": "Dismantling cancelled",
   "message.mbtool.dismantling_progress": "Dismantling... %d%%",
   "message.mbtool.structure_dismantled": "Structure dismantled! Collected %d blocks",
+  "message.mbtool.structure_partially_dismantled": "Removed %d blocks. Some blocks remain; the structure is saved for another attempt.",
+  "message.mbtool.multiblock_dismantle_outside_structure": "Cannot dismantle this formed machine: its controller is missing or disassembly would affect blocks outside this structure or shared blocks.",
   "message.mbtool.dismantle_insufficient_energy": "Insufficient energy to dismantle! Need %s",
   "message.mbtool.dismantle_not_owner": "You can only dismantle structures you built",
   "message.mbtool.not_your_structure": "You can only dismantle structures you built",

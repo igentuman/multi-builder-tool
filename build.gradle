@@ -153,7 +153,7 @@ dependencies {
     compileOnly fg.deobf("curse.maven:just-enough-mekanism-multiblocks-898746:9068209"){
         transitive = false
     }
-    compileOnly fg.deobf("curse.maven:masterful-machinery-423476:7042768")
+    implementation fg.deobf("curse.maven:masterful-machinery-fork-1361830:10168758")
 
     runtimeOnly fg.deobf("curse.maven:blood-magic-224791:5290993") {
         transitive = false
@@ -166,6 +166,8 @@ dependencies {
     }
     runtimeOnly fg.deobf("curse.maven:ctm-267602:5983309")
     runtimeOnly fg.deobf("curse.maven:immersive-engineering-231951:5224387")
+    compileOnly fg.deobf("curse.maven:immersive-engineering-231951:5224387")
+    testImplementation fg.deobf("curse.maven:immersive-engineering-231951:5224387")
 
     compileOnly fg.deobf("mezz.jei:jei-${mc_version}-common-api:${jei_version}")
     compileOnly fg.deobf("mezz.jei:jei-${mc_version}-forge-api:${jei_version}")

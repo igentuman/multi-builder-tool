@@ -96,9 +96,6 @@ public class MultiblocksProvider implements PreparableReloadListener {
         if(isGtLoaded()) {
             //loadGtStructures(loadedStructures); //todo fix BERs rendering, and get this back
         }
-        /*if(isMMLoaded() && MbtoolConfig.AUTOMATICALLY_ADD_MM_STRUCTURES.get()) {
-            MMUtil.loadMMStructures(loadedStructures);
-        }*/
         return loadedStructures;
     }
 

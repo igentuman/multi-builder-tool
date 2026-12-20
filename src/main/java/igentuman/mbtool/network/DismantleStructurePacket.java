@@ -65,8 +65,8 @@ public class DismantleStructurePacket {
             // Send result message to player
             player.sendSystemMessage(result.getMessage());
             
-            // If successful, remove from placed structures list
-            if (result.isSuccess()) {
+            // Partial dismantles retain the record so remaining blocks can be retried.
+            if (result.isComplete()) {
                 PlacedStructuresManager.removePlacedStructure(itemStack, structure);
             }
         });

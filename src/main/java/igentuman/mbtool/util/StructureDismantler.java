@@ -2,12 +2,14 @@ package igentuman.mbtool.util;
 
 import igentuman.mbtool.config.MbtoolConfig;
 import igentuman.mbtool.item.MultibuilderItem;
+import igentuman.mbtool.integration.DismantleCompatibility;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -15,12 +17,11 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraftforge.items.IItemHandler;
 
-import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-
-import static igentuman.mbtool.util.BlockEquivalencyManager.getEquivalentBlocks;
 
 public class StructureDismantler {
     
@@ -40,149 +41,146 @@ public class StructureDismantler {
             return new DismantleResult(false, Component.translatable("message.mbtool.structure_not_found"));
         }
         
-        // Collect only blocks that are part of the original structure
-        List<BlockPos> blocksToRemove = new ArrayList<>();
-        List<ItemStack> collectedItems = new ArrayList<>();
-        
-        // Anchor matches the centerPos used by MultiblockBuilder at placement time.
-        // Builder's rotateBlockPos guarantees min of rotated relative X/Z equals structure.minX/minZ,
-        // so anchor = placedMin - originalMin recovers centerPos for any rotation.
         AABB boundingBox = structure.getBoundingBox();
         BlockPos anchor = new BlockPos(
-            (int) boundingBox.minX - originalStructure.getMinX(),
-            (int) boundingBox.minY - originalStructure.getMinY(),
-            (int) boundingBox.minZ - originalStructure.getMinZ()
-        );
-        int rotation = structure.getRotation();
+                (int) boundingBox.minX - originalStructure.getMinX(),
+                (int) boundingBox.minY - originalStructure.getMinY(),
+                (int) boundingBox.minZ - originalStructure.getMinZ());
+        Map<BlockPos, BlockState> expected = new LinkedHashMap<>();
+        for (var entry : originalStructure.getBlocks().entrySet()) {
+            BlockPos pos = anchor.offset(rotateBlockPos(entry.getKey(), originalStructure, structure.getRotation()));
+            if (!entry.getValue().isAir() && !structure.isShared(pos)) expected.put(pos, entry.getValue());
+        }
 
-        // Check each block position from the original structure
-        for (Map.Entry<BlockPos, BlockState> entry : originalStructure.getBlocks().entrySet()) {
-            BlockPos originalPos = entry.getKey();
-            BlockState originalBlockState = entry.getValue();
-
-            // Skip air blocks from the original structure
-            if (originalBlockState.isAir()) {
-                continue;
-            }
-
-            // Calculate the world position using the same rotation math as MultiblockBuilder
-            BlockPos rotatedRelativePos = rotateBlockPos(originalPos, originalStructure, rotation);
-            BlockPos worldPos = anchor.offset(rotatedRelativePos);
-            // Blocks that existed before placement (ignored collisions) belong to someone else
-            if (structure.isShared(worldPos)) {
-                continue;
-            }
-
-            BlockState currentState = level.getBlockState(worldPos);
-            
-            // Skip if the current block is air (already removed or never placed)
-            if (currentState.isAir()) {
-                continue;
-            }
-            
-            // Check if the player can break this block (respects claims)
-            if (!canPlayerBreakBlockAt(level, player, worldPos)) {
-                return new DismantleResult(false, Component.translatable("message.mbtool.cannot_break_protected", 
-                    worldPos.getX(), worldPos.getY(), worldPos.getZ()));
-            }
-            
-            // Only add blocks that match the original structure or are reasonable substitutes
-            if (shouldDismantleBlock(originalBlockState, currentState)) {
-                blocksToRemove.add(worldPos);
-                
-                // Use getDrops to handle blocks with NBT data correctly
-                List<ItemStack> drops = Block.getDrops(currentState, (ServerLevel) level, worldPos, level.getBlockEntity(worldPos));
-                for (ItemStack drop : drops) {
-                    if (!drop.isEmpty()) {
-                        collectedItems.add(drop.copy());
-                    }
-                }
-            } else {
-                Set<Block> equivalents = getEquivalentBlocks(originalBlockState.getBlock());
-                for (Block equivalent : equivalents) {
-                    if (shouldDismantleBlock(originalBlockState, equivalent.defaultBlockState())) {
-                        blocksToRemove.add(worldPos);
-                        List<ItemStack> drops = Block.getDrops(currentState, (ServerLevel) level, worldPos, level.getBlockEntity(worldPos));
-                        for (ItemStack drop : drops) {
-                            if (!drop.isEmpty()) {
-                                collectedItems.add(drop.copy());
-                            }
-                        }
-                    }
+        // Remove installed spawners before their heart. A failed removal leaves the heart
+        // available to discover the remaining linked spawners on the next attempt.
+        Map<BlockPos, BlockState> blocksToRemove = new LinkedHashMap<>();
+        for (var entry : expected.entrySet()) {
+            BlockPos pos = entry.getKey();
+            BlockState current = level.getBlockState(pos);
+            if (!current.isAir() && shouldDismantleBlock(entry.getValue(), current)) {
+                for (BlockPos spawner : DismantleCompatibility.getAttachedSpawners(level, pos, current)) {
+                    if (!structure.isShared(spawner)) blocksToRemove.put(spawner, level.getBlockState(spawner));
                 }
             }
         }
-        
+
+        Set<BlockPos> affectedPositions = new LinkedHashSet<>(blocksToRemove.keySet());
+        for (var entry : expected.entrySet()) {
+            BlockPos pos = entry.getKey();
+            BlockState current = level.getBlockState(pos);
+            if (current.isAir()) continue;
+            var part = DismantleCompatibility.getFormedPart(level, pos);
+            BlockState material = part == null ? current : part.originalState();
+            if (!shouldDismantleBlock(entry.getValue(), material)) continue;
+            if (part != null) {
+                // IE disassembly restores the entire machine, including positions outside
+                // the clicked part. Never modify a shared block or a neighbouring machine.
+                if (part.restoredBlocks().isEmpty()) return incompatibleMultiblock();
+                for (var restored : part.restoredBlocks().entrySet()) {
+                    BlockState owned = expected.get(restored.getKey());
+                    if (structure.isShared(restored.getKey())
+                            || (restored.getValue().isAir() ? !level.getBlockState(restored.getKey()).isAir()
+                            : owned == null || !shouldDismantleBlock(owned, restored.getValue()))) {
+                        return incompatibleMultiblock();
+                    }
+                }
+                affectedPositions.addAll(part.restoredBlocks().keySet());
+            }
+            blocksToRemove.put(pos, entry.getValue());
+            affectedPositions.add(pos);
+        }
+
         if (blocksToRemove.isEmpty()) {
             return new DismantleResult(false, Component.translatable("message.mbtool.no_blocks_to_dismantle"));
         }
-        
-        // Calculate energy cost for dismantling
-        int totalEnergyCost = blocksToRemove.size() * MbtoolConfig.getEnergyPerBlock() / 2; // Half cost for dismantling
-        
-        // Check if we have enough energy (skip for creative mode)
-        if (!isCreative) {
-            MultibuilderItem multibuilderItem = (MultibuilderItem) multibuilderStack.getItem();
-            if (!multibuilderItem.hasEnergy(multibuilderStack, totalEnergyCost)) {
-                return new DismantleResult(false, Component.translatable("message.mbtool.insufficient_energy", 
-                    TextUtils.formatEnergy(totalEnergyCost)));
+        for (BlockPos pos : affectedPositions) {
+            if (!canPlayerBreakBlockAt(level, player, pos)) {
+                return new DismantleResult(false, Component.translatable("message.mbtool.cannot_break_protected",
+                        pos.getX(), pos.getY(), pos.getZ()));
             }
         }
-        
-        // Check if we have enough inventory space (skip for creative mode)
+
+        int totalEnergyCost = blocksToRemove.size() * MbtoolConfig.getEnergyPerBlock() / 2;
+        IItemHandler inventory = null;
         if (!isCreative) {
-            IItemHandler inventory = getInventory(multibuilderStack);
+            MultibuilderItem item = (MultibuilderItem) multibuilderStack.getItem();
+            if (!item.hasEnergy(multibuilderStack, totalEnergyCost)) {
+                return new DismantleResult(false, Component.translatable("message.mbtool.insufficient_energy",
+                        TextUtils.formatEnergy(totalEnergyCost)));
+            }
+            inventory = getInventory(multibuilderStack);
             if (inventory == null) {
                 return new DismantleResult(false, Component.translatable("message.mbtool.no_inventory"));
             }
-            
-            // Simulate adding all items to check if we have space
-            for (ItemStack itemStack : collectedItems) {
-                // Try to insert (simulate)
-                ItemStack remaining = insertItemIntoInventory(inventory, itemStack, true);
-                if (!remaining.isEmpty()) {
-                    return new DismantleResult(false, Component.translatable("message.mbtool.insufficient_inventory_space"));
+            // Insert into a copy cumulatively: independent simulations reuse the same free slots.
+            IItemHandler simulated = copyInventory(inventory);
+            for (BlockPos pos : blocksToRemove.keySet()) {
+                for (ItemStack drop : Block.getDrops(level.getBlockState(pos), (ServerLevel) level, pos, level.getBlockEntity(pos))) {
+                    if (!insertItemIntoInventory(simulated, drop, false).isEmpty()) {
+                        return new DismantleResult(false, Component.translatable("message.mbtool.insufficient_inventory_space"));
+                    }
                 }
             }
         }
-        
-        // All checks passed, start dismantling
+
         int blocksRemoved = 0;
-        
-        // Remove blocks from world
-        for (BlockPos pos : blocksToRemove) {
+        for (var entry : blocksToRemove.entrySet()) {
+            BlockPos pos = entry.getKey();
+            // Removing the first IE part restores the other ingredients. Read their new
+            // states and block entities rather than using the formed-state drop snapshot.
             BlockState state = level.getBlockState(pos);
-            if (!state.isAir()) {
-                // Remove the block
-                level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
-                blocksRemoved++;
+            if (state.isAir()) continue;
+            var part = DismantleCompatibility.getFormedPart(level, pos);
+            if (!shouldDismantleBlock(entry.getValue(), part == null ? state : part.originalState())) continue;
+            var blockEntity = level.getBlockEntity(pos);
+            List<ItemStack> drops = part == null && !isCreative
+                    ? Block.getDrops(state, (ServerLevel) level, pos, blockEntity) : List.of();
+            if (!level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3) || !level.getBlockState(pos).isAir()) break;
+            blocksRemoved++;
+            if (!isCreative) {
+                // IE records the master helper during onRemove/disassembly. Its loot table
+                // needs that context to return machine contents exactly once.
+                if (part != null) drops = Block.getDrops(state, (ServerLevel) level, pos, blockEntity);
+                for (ItemStack drop : drops) {
+                    ItemStack remaining = insertItemIntoInventory(inventory, drop, false);
+                    // Disassembly can expose contents absent from preflight loot. Preserve overflow.
+                    if (!remaining.isEmpty()) player.drop(remaining, false);
+                }
             }
         }
-        
-        // Add items to inventory (skip for creative mode)
-        if (!isCreative) {
-            IItemHandler inventory = getInventory(multibuilderStack);
-            for (ItemStack itemStack : collectedItems) {
-                // Insert into inventory
-                insertItemIntoInventory(inventory, itemStack, false);
-            }
+
+        if (!isCreative && blocksRemoved > 0) {
+            ((MultibuilderItem) multibuilderStack.getItem()).consumeEnergy(multibuilderStack,
+                    blocksRemoved * MbtoolConfig.getEnergyPerBlock() / 2);
         }
-        
-        // Consume energy (skip for creative mode)
-        if (!isCreative) {
-            MultibuilderItem multibuilderItem = (MultibuilderItem) multibuilderStack.getItem();
-            multibuilderItem.consumeEnergy(multibuilderStack, totalEnergyCost);
+        boolean complete = expected.keySet().stream().allMatch(pos -> level.getBlockState(pos).isAir())
+                && blocksToRemove.keySet().stream().allMatch(pos -> level.getBlockState(pos).isAir());
+        if (blocksRemoved > 0) {
+            level.playSound(null, BlockPos.containing(boundingBox.getCenter()), SoundEvents.NETHERITE_BLOCK_BREAK,
+                    net.minecraft.sounds.SoundSource.BLOCKS, 1.0f, 1.0f);
         }
-        
-        // Play sound effect
-        if (level instanceof ServerLevel) {
-            level.playSound(null, new BlockPos((int) boundingBox.getCenter().x, (int) boundingBox.getCenter().y, (int) boundingBox.getCenter().z), 
-                SoundEvents.NETHERITE_BLOCK_BREAK, net.minecraft.sounds.SoundSource.BLOCKS, 1.0f, 1.0f);
-        }
-        
-        return new DismantleResult(true, Component.translatable("message.mbtool.structure_dismantled", blocksRemoved));
+        return new DismantleResult(blocksRemoved > 0, complete,
+                Component.translatable(complete ? "message.mbtool.structure_dismantled"
+                        : "message.mbtool.structure_partially_dismantled", blocksRemoved));
     }
-    
+
+    private static DismantleResult incompatibleMultiblock() {
+        return new DismantleResult(false, Component.translatable("message.mbtool.multiblock_dismantle_outside_structure"));
+    }
+
+    private static IItemHandler copyInventory(IItemHandler inventory) {
+        ItemInventoryHandler copy = new ItemInventoryHandler(inventory.getSlots(), 512) {
+            @Override
+            public int getSlotLimit(int slot) { return inventory.getSlotLimit(slot); }
+
+            @Override
+            public boolean isItemValid(int slot, ItemStack stack) { return inventory.isItemValid(slot, stack); }
+        };
+        for (int slot = 0; slot < inventory.getSlots(); slot++) copy.setStackInSlot(slot, inventory.getStackInSlot(slot).copy());
+        return copy;
+    }
+
     /**
      * Checks if a player can break a block at the given position (respects claim systems)
      */
@@ -258,23 +256,25 @@ public class StructureDismantler {
     }
     
     /**
-     * Determine if a block should be dismantled based on the original and current block states
+     * Ignore state properties, and accept configured equivalents or variants sharing an item.
+     * Transformed blocks without an item need an explicit equivalency entry.
      */
-    private static boolean shouldDismantleBlock(BlockState originalState, BlockState currentState) {
-        // If the blocks are exactly the same, definitely dismantle
-        if (originalState.equals(currentState)) {
+    static boolean shouldDismantleBlock(BlockState originalState, BlockState currentState) {
+        if (originalState.isAir() || currentState.isAir()) {
+            return false;
+        }
+
+        Block originalBlock = originalState.getBlock();
+        Block currentBlock = currentState.getBlock();
+        if (originalBlock == currentBlock
+                || DismantleCompatibility.areWootCells(originalState, currentState)
+                || BlockEquivalencyManager.areBlocksEquivalent(originalBlock, currentBlock)) {
             return true;
         }
-        
-        // If the block types are the same but properties differ, still dismantle
-        // (e.g., same block but different facing direction)
-        if (originalState.getBlock() == currentState.getBlock()) {
-            return true;
-        }
-        
-        // For now, only dismantle exact matches or same block types
-        // This could be extended to handle block substitutions if needed
-        return false;
+
+        // Itemless blocks all map to AIR; that does not make them equivalent.
+        return originalBlock.asItem() != Items.AIR
+                && originalBlock.asItem() == currentBlock.asItem();
     }
     
     /**
@@ -282,10 +282,16 @@ public class StructureDismantler {
      */
     public static class DismantleResult {
         private final boolean success;
+        private final boolean complete;
         private final Component message;
         
         public DismantleResult(boolean success, Component message) {
+            this(success, success, message);
+        }
+
+        public DismantleResult(boolean success, boolean complete, Component message) {
             this.success = success;
+            this.complete = complete;
             this.message = message;
         }
         
@@ -293,6 +299,10 @@ public class StructureDismantler {
             return success;
         }
         
+        public boolean isComplete() {
+            return success && complete;
+        }
+
         public Component getMessage() {
             return message;
         }
