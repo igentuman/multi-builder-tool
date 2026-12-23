@@ -10,7 +10,6 @@ import appeng.api.networking.IManagedGridNode;
 import appeng.api.networking.crafting.CraftingJobStatus;
 import appeng.api.networking.crafting.ICraftingCPU;
 import appeng.api.networking.crafting.ICraftingProvider;
-import appeng.api.networking.security.IActionHost;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.AEKey;
@@ -37,7 +36,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 
-final class StructureCraftingSession implements IActionHost {
+final class StructureCraftingSession {
     private enum State { CONNECTING, CONFIRMING, CRAFTING }
 
     private static final int CONNECT_TIMEOUT_TICKS = 100;
@@ -137,11 +136,6 @@ final class StructureCraftingSession implements IActionHost {
         tag.put("inputs", inputTags);
         job.session = tag;
         CraftingJobLedger.get(server).setDirty();
-    }
-
-    @Override
-    public @Nullable IGridNode getActionableNode() {
-        return node.getNode();
     }
 
     private @Nullable IGrid grid() {
@@ -269,7 +263,7 @@ final class StructureCraftingSession implements IActionHost {
     private void flushReturned(IGrid grid) {
         if (returned.isEmpty()) return;
         MEStorage storage = grid.getStorageService().getInventory();
-        IActionSource source = IActionSource.ofMachine(this);
+        IActionSource source = IActionSource.empty();
         for (AEKey key : List.copyOf(returned.keySet())) {
             long amount = returned.get(key);
             if (amount <= 0) continue;
