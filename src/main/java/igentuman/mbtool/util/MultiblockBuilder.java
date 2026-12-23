@@ -460,7 +460,7 @@ public class MultiblockBuilder {
     /**
      * Applies rotation to a block position relative to structure origin
      */
-    private static BlockPos rotateBlockPos(BlockPos relativePos, MultiblockStructure structure, int rotation) {
+    static BlockPos rotateBlockPos(BlockPos relativePos, MultiblockStructure structure, int rotation) {
         if (rotation == 0) return relativePos;
         
         // Convert to structure-relative coordinates (same as PreviewRenderer)

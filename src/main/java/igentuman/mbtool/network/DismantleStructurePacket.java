@@ -77,8 +77,7 @@ public class DismantleStructurePacket implements CustomPacketPayload {
             // Send result message to player
             player.sendSystemMessage(result.getMessage());
             
-            // If successful, remove from placed structures list
-            if (result.isSuccess()) {
+            if (result.isComplete()) {
                 PlacedStructuresManager.removePlacedStructure(itemStack, structure);
             }
         });

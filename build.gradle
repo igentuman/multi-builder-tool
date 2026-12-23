@@ -83,6 +83,8 @@ repositories {
 dependencies {
 
     runtimeOnly "curse.maven:immersive-engineering-231951:6733669"
+    compileOnly "curse.maven:immersive-engineering-231951:6733669"
+    compileOnly "curse.maven:woot-revived-1337238:8068421"
 
     runtimeOnly "curse.maven:extreme-reactors-250277:7344744"
     runtimeOnly "curse.maven:zerocore-247921:7344742"
