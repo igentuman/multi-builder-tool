@@ -232,7 +232,7 @@ public class MultibuilderSelectStructureScreen<T extends AbstractContainerMenu> 
 
         addRenderableWidget(new ThemedButton(panelX + panelWidth - 202, panelY + panelHeight - 23,
                 132, 20, __("gui.mbtool.block_replacements"),
-                button -> minecraft.setScreen(new BlockReplacementsScreen<>(this))));
+                button -> minecraft.gui.setScreen(new BlockReplacementsScreen<>(this))));
         addRenderableWidget(new ThemedButton(panelX + panelWidth - 66, panelY + panelHeight - 23,
                 60, 20, __("gui.done"), button -> onClose()));
 
@@ -373,7 +373,7 @@ public class MultibuilderSelectStructureScreen<T extends AbstractContainerMenu> 
             if (inventoryScreen == null) {
                 inventoryScreen = new MultibuilderScreen(container, playerInventory, __("gui.mbtool.multibuilder"), this);
             }
-            minecraft.setScreen(inventoryScreen);
+            minecraft.gui.setScreen(inventoryScreen);
         }
     }
 

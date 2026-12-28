@@ -117,7 +117,7 @@ public final class CraftingProgress {
     @SubscribeEvent
     public static void render(RenderGuiEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.screen != null || mc.options.hideGui || summaries.isEmpty()) return;
+        if (mc.player == null || mc.gui.screen() != null || mc.gui.hud.isHidden() || summaries.isEmpty()) return;
         GuiGraphicsExtractor graphics = event.getGuiGraphics();
         Set<String> shown = new HashSet<>();
         int y = mc.getWindow().getGuiScaledHeight() / 2 + 22;

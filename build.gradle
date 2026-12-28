@@ -1,7 +1,7 @@
 plugins {
     id 'java-library'
     id 'maven-publish'
-    id 'net.neoforged.moddev' version '2.0.142'
+    id 'net.neoforged.moddev' version '2.0.148'
     id 'idea'
 }
 
@@ -13,7 +13,7 @@ tasks.named('wrapper', Wrapper).configure {
 }
 
 base {
-    archivesName = 'MultiBuilder-26.1'
+    archivesName = "MultiBuilder-${minecraft_version}"
 }
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(25)
@@ -65,56 +65,41 @@ configurations {
 }
 
 repositories {
-    maven { // JEI
-        url "https://dvs1.progwml6.com/files/maven"
-    }
-    maven { // TOP
-        url "https://cursemaven.com"
-    }
-    maven { url 'https://maven.blamejared.com' }
     maven {
-        url = "https://maven.theillusivec4.top/"
+        url = 'https://cursemaven.com'
+        content { includeGroup 'curse.maven' }
     }
     maven {
-        name 'Modmaven'
-        url 'https://modmaven.dev/'
-        content {
-            includeGroup 'mekanism'
-        }
+        url = 'https://api.modrinth.com/maven'
+        content { includeGroup 'maven.modrinth' }
     }
     maven {
-        url "https://maven.latvian.dev/releases"
-        content {
-            includeGroup "dev.latvian.mods"
-            includeGroup "dev.latvian.apps"
-        }
+        name = 'Modmaven'
+        url = 'https://modmaven.dev/'
+        content { includeGroup 'mekanism' }
     }
-    maven { url "https://maven.architectury.dev" }
 }
 
 // Update dependencies
 dependencies {
-    implementation "curse.maven:applied-energistics-2-223794:8257570"
-    implementation "curse.maven:guideme-1173950:8204880"
+    implementation "curse.maven:applied-energistics-2-223794:9031936"
+    runtimeOnly "maven.modrinth:guideme:kCCUXhEU"
+    def jei = "maven.modrinth:jei:lU7Sz0zI"
+    def emi = "maven.modrinth:pf-emi:jlaivqox"
+    compileOnly jei
+    compileOnly emi
+    // PF-EMI's JEI bridge throws when it imports AE2 recipes with these versions.
+    localRuntime(project.hasProperty('useEmi') ? emi : jei)
 
-    // Mekanism - update when NeoForge version is available
     if (project.hasProperty('mekanism_version')) {
-        implementation "mekanism:Mekanism:${mekanism_version}"
+        localRuntime "mekanism:Mekanism:${mekanism_version}"
     }
 
-    implementation "curse.maven:jei-238222:9384706"
-    implementation "curse.maven:kubejs-238086:9396057"
-    implementation "curse.maven:rhino-416294:8463898"
-    implementation "curse.maven:pf-emi-1654612:9587229"
-
-    implementation "curse.maven:nuclearcraft-neoteric-840010:9790070"
-    implementation "curse.maven:nuclear-radiation-1148833:9789517"
-
-    implementation "curse.maven:better-advanced-tooltips-1637623:9148547"
-    implementation "curse.maven:architectury-api-419699:9651460"
-    implementation "curse.maven:ftb-teams-forge-404468:9405340"
-    implementation "curse.maven:ftb-quests-forge-289412:9456215"
-    implementation "curse.maven:ftb-library-forge-404465:9456005"
+    // These integrations still use 26.1.2 API jars. Keep them out of the 26.2 development runs.
+    compileOnly "curse.maven:kubejs-238086:9396057"
+    compileOnly "curse.maven:rhino-416294:8463898"
+    compileOnly "curse.maven:ftb-quests-forge-289412:9456215"
+    compileOnly "curse.maven:ftb-library-forge-404465:9456005"
 }
 
 var generateModMetadata = tasks.register("generateModMetadata", ProcessResources) {

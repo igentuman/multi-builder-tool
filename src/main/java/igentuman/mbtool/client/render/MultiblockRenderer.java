@@ -33,6 +33,7 @@ public final class MultiblockRenderer {
             return;
         }
         GuiStructureRenderer.invalidateCache();
+        PreviewRenderer.invalidateMesh();
     }
 
     public static void render(MultiblockStructure structure, GuiGraphicsExtractor graphics, int x, int y, int w, int h) {

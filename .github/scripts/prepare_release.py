@@ -19,7 +19,7 @@ tag = release["tag_name"]
 if not tag.endswith(version):
     raise ValueError(f"Release tag {tag!r} does not match mod_version {version!r}")
 
-artifact_name = f"MultiBuilder-26.1-{version}"
+artifact_name = f"MultiBuilder-{minecraft_version}-{version}"
 jar = Path("build/libs") / f"{artifact_name}.jar"
 curseforge_file_id = os.environ.get("CURSEFORGE_FILE_ID")
 if not curseforge_file_id and not jar.is_file():

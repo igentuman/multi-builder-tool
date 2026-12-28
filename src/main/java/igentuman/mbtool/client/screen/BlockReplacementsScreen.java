@@ -170,7 +170,7 @@ public final class BlockReplacementsScreen<T extends AbstractContainerMenu> exte
     public void tick() {
         if (minecraft == null || minecraft.player == null) return;
         if (minecraft.player.containerMenu != getMenu()) {
-            minecraft.setScreen(null);
+            minecraft.gui.setScreen(null);
             return;
         }
         if (!minecraft.player.isAlive() || minecraft.player.isRemoved()) {
@@ -191,7 +191,7 @@ public final class BlockReplacementsScreen<T extends AbstractContainerMenu> exte
 
     @Override
     public void onClose() {
-        if (minecraft != null) minecraft.setScreen(parent);
+        if (minecraft != null) minecraft.gui.setScreen(parent);
     }
 
     @Override

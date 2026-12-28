@@ -1,15 +1,15 @@
 # Multi Builder Tool
 
-A NeoForge mod for Minecraft 26.1.2 that builds multiblock structures with a single click.
+A NeoForge mod for Minecraft 26.2 that builds multiblock structures with a single click.
 
 ## 📋 Project Information
 
 - **Mod ID**: `mbtool`
 - **Display Name**: Multibuilder Tool
-- **Version**: 1.1.22
-- **Minecraft Version**: 26.1.2
-- **NeoForge Version**: 26.1.2.129
-- **Java Version**: 21
+- **Version**: 1.3.2
+- **Minecraft Version**: 26.2
+- **NeoForge Version**: 26.2.0.95
+- **Java Version**: 25
 - **License**: MIT
 - **Author**: igentuman
 
@@ -143,18 +143,19 @@ src/main/java/igentuman/mbtool/
 ## 📦 Dependencies
 
 ### Required Dependencies
-- **NeoForge**: 26.1.2.129+
-- **Minecraft**: 26.1.2
-- **Architectury**: 13.0.8+
+- **Minecraft**: 26.2
+- **NeoForge**: 26.2.0.95 or later
+- **Java**: 25
 
-### Optional/Integration Dependencies
-- **EMI**: 1.1.x
-- **JEI**: 19.27.0.336+
-- **Mekanism**: 10.7.18.84+
-- **KubeJS**: 2101.7.2+
-- **ComputerCraft**: 1.109.5+
-- **Immersive Engineering**: Latest
-- **GregTech Modern**: 1.6.4+
+### Optional Integrations
+The 26.2 development setup includes Applied Energistics 2 (26.2.1-alpha) and
+GuideME (26.2.2-alpha). Development runs load JEI (30.48.0.244) by default.
+Run `./gradlew runClient -PuseEmi` to test with PF-EMI (2.0.0). PF-EMI's JEI
+bridge fails to import some AE2 recipes when both viewers are loaded. GuideME
+is required when using AE2.
+
+The KubeJS and FTB Quests integrations still compile against their 26.1.2 APIs.
+They need matching 26.2 versions of those mods and runtime verification.
 
 ## 🔗 Links
 

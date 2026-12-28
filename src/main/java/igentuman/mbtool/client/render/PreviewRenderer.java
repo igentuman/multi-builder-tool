@@ -1,6 +1,5 @@
 package igentuman.mbtool.client.render;
 
-import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import igentuman.mbtool.client.handler.ClientHandler;
@@ -8,8 +7,7 @@ import igentuman.mbtool.item.MultibuilderItem;
 import igentuman.mbtool.util.MultiblockStructure;
 import igentuman.mbtool.registration.MbtoolDataComponents;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionHand;
@@ -23,7 +21,6 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
-import org.joml.Matrix4fStack;
 
 import java.util.Map;
 
@@ -34,15 +31,11 @@ public class PreviewRenderer {
     private static float interpolatedAlpha = 0.5F;
     private static MultiblockStructure structure = null;
     private static final Minecraft mc = Minecraft.getInstance();
-    private static int height;
-    private static int length;
-    private static int width;
     private static int rotation = 0;
     private static BlockPos hit;
     private static float dir = 0.005f;
 
-    private static final StructureMesh mesh = new StructureMesh();
-    private static final FakeStructureLevel fakeLevel = new FakeStructureLevel();
+    private static StructureMesh mesh;
     private static MultiblockStructure builtStructure = null;
     private static int builtRotation = -1;
 
@@ -153,51 +146,47 @@ public class PreviewRenderer {
         return hit;
     }
 
-    public static boolean renderPreview(PoseStack poseStack, float partialTicks) {
+    public static void submitPreview(PoseStack poseStack, SubmitNodeCollector collector, Vec3 camera, float partialTicks) {
         BlockPos hitPos = getRayTraceHit();
         Player player = mc.player;
-
-        if (hitPos == null || structure == null || player == null) return false;
-
-        if (player.distanceToSqr(hitPos.getX() + 0.5, hitPos.getY() + 0.5, hitPos.getZ() + 0.5) < 8.0) return false;
+        Level world = mc.level;
+        if (hitPos == null || structure == null || player == null || world == null) return;
+        if (player.distanceToSqr(hitPos.getX() + 0.5, hitPos.getY() + 0.5, hitPos.getZ() + 0.5) < 8.0) return;
 
         if (structure != builtStructure || rotation != builtRotation) {
-            rebuildMesh();
+            mesh = buildMesh();
+            builtStructure = structure;
+            builtRotation = rotation;
         }
 
         interpolatedAlpha += partialTicks * dir;
         if (interpolatedAlpha >= 0.8f) dir = -0.005f;
         if (interpolatedAlpha <= 0.5f) dir = 0.005f;
+        interpolatedAlpha = Math.clamp(interpolatedAlpha, 0.5f, 0.8f);
 
         poseStack.pushPose();
-
-        height = structure.getHeight();
-        length = structure.getDepth();
-        width = structure.getWidth();
-
-        Vec3 cameraPos = mc.gameRenderer.getMainCamera().position();
-        poseStack.translate(hitPos.getX() - cameraPos.x, hitPos.getY() - cameraPos.y, hitPos.getZ() - cameraPos.z);
-
-        // mesh.draw() calls RenderType.draw(MeshData) directly with pre-baked structure-local
-        // vertex bytes; it ignores our PoseStack entirely and only respects RenderSystem's own
-        // GL model-view matrix, so the hit-position translate must be pushed there too.
-        Matrix4fStack modelViewStack = RenderSystem.getModelViewStack();
-        modelViewStack.pushMatrix();
-        modelViewStack.translate((float) (hitPos.getX() - cameraPos.x), (float) (hitPos.getY() - cameraPos.y), (float) (hitPos.getZ() - cameraPos.z));
-
-        mesh.draw(interpolatedAlpha);
-
-        modelViewStack.popMatrix();
-
-        renderBoundaries(poseStack);
-
-        poseStack.popPose();
-        return true;
+        try {
+            poseStack.translate(hitPos.getX() - camera.x, hitPos.getY() - camera.y, hitPos.getZ() - camera.z);
+            mesh.submit(poseStack, collector, StructureRenderTypes::ghost, interpolatedAlpha);
+            int width = structure.getWidth();
+            int height = structure.getHeight();
+            int depth = structure.getDepth();
+            int placementRotation = rotation;
+            collector.order(3).submitCustomGeometry(poseStack, StructureRenderTypes.OUTLINE,
+                (pose, buffer) -> renderBoundaries(buffer, pose.pose(), world, hitPos, width, height, depth, placementRotation));
+        } finally {
+            poseStack.popPose();
+        }
     }
 
-    private static void rebuildMesh() {
-        fakeLevel.clear();
+    static void invalidateMesh() {
+        mesh = null;
+        builtStructure = null;
+        builtRotation = -1;
+    }
 
+    private static StructureMesh buildMesh() {
+        FakeStructureLevel fakeLevel = new FakeStructureLevel();
         Map<BlockPos, BlockState> blocks = structure.getBlocks();
         for (Map.Entry<BlockPos, BlockState> entry : blocks.entrySet()) {
             BlockState blockState = entry.getValue();
@@ -228,28 +217,12 @@ public class PreviewRenderer {
             fakeLevel.put(new BlockPos(rotatedX, yo, rotatedZ), rotateBlockState(blockState, rotation));
         }
 
-        try {
-            mesh.rebuild(fakeLevel);
-            builtStructure = structure;
-            builtRotation = rotation;
-        } catch (Exception e) {
-            mesh.close();
-            // Leave builtStructure/builtRotation unset so the next frame retries
-            // instead of permanently caching a failed (empty) mesh.
-            builtStructure = null;
-            builtRotation = -1;
-        }
+        return StructureMesh.build(fakeLevel);
     }
 
-    private static void renderBoundaries(PoseStack poseStack) {
-        Level world = mc.level;
-        if (world == null) return;
-
-        MultiBufferSource.BufferSource bufferSource = mc.renderBuffers().bufferSource();
-        VertexConsumer buffer = bufferSource.getBuffer(RenderTypes.LINES);
-        Matrix4f matrix = poseStack.last().pose();
-
-        int bWidth = length;
+    private static void renderBoundaries(VertexConsumer buffer, Matrix4f matrix, Level world, BlockPos hitPos,
+                                         int width, int height, int depth, int rotation) {
+        int bWidth = depth;
         int bLength = width;
 
         for (int h = 0; h < height; h++) {
@@ -264,7 +237,7 @@ public class PreviewRenderer {
                         case 3: zo = (bLength - l - 1); xo = w; break;
                     }
 
-                    BlockPos actualPos = hit.offset(xo, h, zo);
+                    BlockPos actualPos = hitPos.offset(xo, h, zo);
                     boolean isEmpty = world.getBlockState(actualPos).canBeReplaced();
 
                     if (!isEmpty || ((w == 0 || w == bWidth - 1) && (l == 0 || l == bLength - 1) && (h == 0 || h == height - 1))) {
@@ -300,8 +273,6 @@ public class PreviewRenderer {
                 }
             }
         }
-
-        bufferSource.endBatch(RenderTypes.LINES);
     }
 
     private static void addLineSegment(VertexConsumer buffer, Matrix4f matrix,

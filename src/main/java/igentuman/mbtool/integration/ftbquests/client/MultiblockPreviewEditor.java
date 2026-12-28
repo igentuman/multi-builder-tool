@@ -75,7 +75,7 @@ public final class MultiblockPreviewEditor {
         @Override
         public void onClicked(Widget clicked, MouseButton button, ConfigCallback callback) {
             BaseScreen parent = clicked.getGui();
-            Minecraft.getInstance().setScreen(new QuestStructurePickerScreen(getValue(), selection -> {
+            Minecraft.getInstance().gui.setScreen(new QuestStructurePickerScreen(getValue(), selection -> {
                 if (selection != null) setValue(selection);
                 callback.save(selection != null);
                 parent.openGui();

@@ -3,50 +3,28 @@ package igentuman.mbtool.client.render;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import igentuman.mbtool.util.PlacedStructure;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 
 public class DismantleOverlayRenderer {
 
-    public static void renderDismantleOverlay(PoseStack poseStack, PlacedStructure structure, float partialTicks) {
-        if (structure == null) return;
-
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null) return;
-
-        AABB boundingBox = structure.getBoundingBox();
-
+    public static void submitOverlay(PoseStack poseStack, SubmitNodeCollector collector, PlacedStructure structure, Vec3 camera) {
+        AABB box = structure.getBoundingBox();
+        float alpha = Math.max(0.1f, 0.15f + 0.1f * (float) Math.sin(System.currentTimeMillis() * 0.005));
         poseStack.pushPose();
-
-        Vec3 cameraPos = mc.gameRenderer.getMainCamera().position();
-        poseStack.translate(-cameraPos.x, -cameraPos.y, -cameraPos.z);
-
-        long time = System.currentTimeMillis();
-        float pulse = (float) (0.15f + 0.1f * Math.sin(time * 0.005f));
-        float alpha = Math.max(0.1f, pulse);
-
-        float minX = (float) boundingBox.minX - 0.0001f;
-        float minY = (float) boundingBox.minY - 0.0001f;
-        float minZ = (float) boundingBox.minZ - 0.0001f;
-        float maxX = (float) boundingBox.maxX + 1.0001f;
-        float maxY = (float) boundingBox.maxY + 1.0001f;
-        float maxZ = (float) boundingBox.maxZ + 1.0001f;
-
-        MultiBufferSource.BufferSource bufferSource = mc.renderBuffers().bufferSource();
-        VertexConsumer buffer = bufferSource.getBuffer(RenderTypes.LINES);
-        Matrix4f matrix = poseStack.last().pose();
-
-        float r = 1.0f, g = 0.0f, b = 0.0f;
-        // Draw 12 edges of the AABB
-        addLineBox(buffer, matrix, minX, minY, minZ, maxX, maxY, maxZ, r, g, b, alpha);
-
-        bufferSource.endBatch(RenderTypes.LINES);
-
-        poseStack.popPose();
+        try {
+            poseStack.translate(box.minX - camera.x, box.minY - camera.y, box.minZ - camera.z);
+            float maxX = (float) box.getXsize() + 1.0001f;
+            float maxY = (float) box.getYsize() + 1.0001f;
+            float maxZ = (float) box.getZsize() + 1.0001f;
+            collector.submitCustomGeometry(poseStack, StructureRenderTypes.OUTLINE,
+                (pose, buffer) -> addLineBox(buffer, pose.pose(), -0.0001f, -0.0001f, -0.0001f,
+                    maxX, maxY, maxZ, 1f, 0f, 0f, alpha));
+        } finally {
+            poseStack.popPose();
+        }
     }
 
     private static void addLineBox(VertexConsumer buffer, Matrix4f matrix,

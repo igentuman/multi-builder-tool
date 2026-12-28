@@ -3,7 +3,7 @@ package igentuman.mbtool.client.render;
 import igentuman.mbtool.util.MultiblockStructure;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.renderer.state.gui.pip.PictureInPictureRenderState;
-import org.joml.Matrix3x2f;
+import org.joml.Matrix3x2fc;
 
 import javax.annotation.Nullable;
 
@@ -25,7 +25,7 @@ public record GuiStructureRenderState(
     float scale,
     boolean cached,
     int tint,
-    Matrix3x2f pose,
+    Matrix3x2fc pose,
     @Nullable ScreenRectangle scissorArea,
     @Nullable ScreenRectangle bounds
 ) implements PictureInPictureRenderState {
@@ -36,13 +36,13 @@ public record GuiStructureRenderState(
     }
 
     public GuiStructureRenderState(MultiblockStructure structure, float angleY, int x0, int y0, int x1, int y1,
-                                    float scale, boolean cached, int tint, Matrix3x2f pose,
+                                    float scale, boolean cached, int tint, Matrix3x2fc pose,
                                     @Nullable ScreenRectangle scissorArea) {
         this(structure, angleY, x0, y0, x1, y1, scale, cached, tint, pose, scissorArea,
             getBounds(x0, y0, x1, y1, pose, scissorArea));
     }
 
-    private static @Nullable ScreenRectangle getBounds(int x0, int y0, int x1, int y1, Matrix3x2f pose,
+    private static @Nullable ScreenRectangle getBounds(int x0, int y0, int x1, int y1, Matrix3x2fc pose,
                                                        @Nullable ScreenRectangle scissorArea) {
         ScreenRectangle bounds = new ScreenRectangle(x0, y0, x1 - x0, y1 - y0).transformMaxBounds(pose);
         return scissorArea == null ? bounds : scissorArea.intersection(bounds);

@@ -1,21 +1,26 @@
 package igentuman.mbtool.client.handler;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import igentuman.mbtool.client.DismantleHandler;
 import igentuman.mbtool.client.render.DismantleOverlayRenderer;
+import igentuman.mbtool.client.render.GuiStructureRenderer;
 import igentuman.mbtool.client.render.MultiblockRenderer;
 import igentuman.mbtool.client.render.PreviewRenderer;
 import igentuman.mbtool.item.MultibuilderItem;
 import igentuman.mbtool.util.PlacedStructure;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import org.joml.Matrix4fStack;
 
 import static igentuman.mbtool.Mbtool.MODID;
 import static igentuman.mbtool.Mbtool.MBTOOL;
@@ -29,31 +34,43 @@ public class ClientEventHandler {
     }
 
     @SubscribeEvent
-    public static void onRenderAfterTranslucentBlocks(RenderLevelStageEvent.AfterTranslucentBlocks event) {
+    public static void onRenderFrameEnd(RenderFrameEvent.Post event) {
+        GuiStructureRenderer.closeEvictedThumbnails();
+    }
+
+    @SubscribeEvent
+    public static void onRenderAfterLevel(RenderLevelStageEvent.AfterLevel event) {
         Minecraft mc = Minecraft.getInstance();
         Player player = mc.player;
-
         if (player == null) return;
 
-        float partialTick = mc.getDeltaTracker().getRealtimeDeltaTicks();
-
-        if (DismantleHandler.isDismantling()) {
-            PlacedStructure dismantlingStructure = DismantleHandler.getDismantlingStructure();
-            if (dismantlingStructure != null) {
-                DismantleOverlayRenderer.renderDismantleOverlay(event.getPoseStack(), dismantlingStructure, partialTick);
-            }
-            return;
-        }
-
+        boolean dismantling = DismantleHandler.isDismantling();
+        PlacedStructure dismantled = dismantling ? DismantleHandler.getDismantlingStructure() : null;
         ItemStack mainItem = player.getItemInHand(InteractionHand.MAIN_HAND);
-
-        boolean main = !mainItem.isEmpty() && mainItem.is(MBTOOL.get()) && ClientHandler.hasStructure(mainItem);
-
-        if (!main || !ClientHandler.canShowPreview(player, mainItem)) {
+        if (dismantling ? dismantled == null
+                : !mainItem.is(MBTOOL.get()) || !ClientHandler.hasStructure(mainItem)
+                    || !ClientHandler.canShowPreview(player, mainItem)) {
             return;
         }
 
-        PreviewRenderer.renderPreview(event.getPoseStack(), partialTick);
+        Vec3 camera = mc.gameRenderer.mainCamera().position();
+        SubmitNodeStorage submits = new SubmitNodeStorage();
+        if (dismantling) {
+            DismantleOverlayRenderer.submitOverlay(event.getPoseStack(), submits, dismantled, camera);
+        } else {
+            PreviewRenderer.submitPreview(event.getPoseStack(), submits, camera, mc.getDeltaTracker().getRealtimeDeltaTicks());
+        }
+        if (submits.getSubmitsPerOrder().isEmpty()) return;
+
+        // Draw once the world targets have been composited, with their camera transform.
+        Matrix4fStack modelView = RenderSystem.getModelViewStack();
+        modelView.pushMatrix();
+        try {
+            modelView.mul(event.getModelViewMatrix());
+            mc.gameRenderer.featureRenderDispatcher().renderAllFeatures(submits);
+        } finally {
+            modelView.popMatrix();
+        }
     }
 
     @SubscribeEvent

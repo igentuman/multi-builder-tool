@@ -86,7 +86,7 @@ public class MultibuilderScreen extends AbstractContainerScreen<MultibuilderCont
                     __("gui.mbtool.select_structure"));
         }
         switchingView = true;
-        minecraft.setScreen(structureBrowser);
+        minecraft.gui.setScreen(structureBrowser);
     }
 
     @Override
