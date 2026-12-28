@@ -1,6 +1,5 @@
 package igentuman.mbtool.network;
 
-import igentuman.mbtool.Mbtool;
 import igentuman.mbtool.item.MultibuilderItem;
 import igentuman.mbtool.util.PlacedStructure;
 import igentuman.mbtool.util.PlacedStructuresManager;
@@ -8,7 +7,6 @@ import igentuman.mbtool.util.StructureDismantler;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
@@ -23,7 +21,7 @@ public class DismantleStructurePacket implements CustomPacketPayload {
 
     public static final StreamCodec<RegistryFriendlyByteBuf, DismantleStructurePacket> STREAM_CODEC = StreamCodec.composite(
         BlockPos.STREAM_CODEC, DismantleStructurePacket::targetPos,
-        ByteBufCodecs.VAR_INT.map(i -> InteractionHand.values()[i], InteractionHand::ordinal), DismantleStructurePacket::hand,
+        InteractionHand.STREAM_CODEC, DismantleStructurePacket::hand,
         DismantleStructurePacket::new
     );
 
@@ -78,8 +76,7 @@ public class DismantleStructurePacket implements CustomPacketPayload {
             // Send result message to player
             player.sendSystemMessage(result.getMessage());
             
-            // If successful, remove from placed structures list
-            if (result.isSuccess()) {
+            if (result.isComplete()) {
                 PlacedStructuresManager.removePlacedStructure(itemStack, structure);
             }
         });

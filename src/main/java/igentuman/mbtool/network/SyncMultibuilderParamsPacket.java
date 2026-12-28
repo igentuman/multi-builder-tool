@@ -81,17 +81,13 @@ public class SyncMultibuilderParamsPacket implements CustomPacketPayload {
                 return;
             }
             
-            // Update the server-side ItemStack with client parameters
-            itemStack.set(MbtoolDataComponents.STRUCTURE_RECIPE.get(), this.recipeIndex);
-            itemStack.set(MbtoolDataComponents.STRUCTURE_ROTATION.get(), this.rotation);
-            
             // Ensure structures are loaded on server
             if (MultiblocksProvider.structures.isEmpty()) {
                 MultiblocksProvider.getStructures();
             }
             
-            // Validate recipe index
-            if (this.recipeIndex < 0 || this.recipeIndex >= MultiblocksProvider.structures.size()) {
+            if (this.rotation < 0 || this.rotation > 3
+                    || this.recipeIndex < 0 || this.recipeIndex >= MultiblocksProvider.structures.size()) {
                 player.sendSystemMessage(Component.translatable("message.mbtool.invalid_recipe"));
                 return;
             }
@@ -102,6 +98,9 @@ public class SyncMultibuilderParamsPacket implements CustomPacketPayload {
                 player.sendSystemMessage(Component.translatable("message.mbtool.invalid_recipe"));
                 return;
             }
+
+            itemStack.set(MbtoolDataComponents.STRUCTURE_RECIPE.get(), this.recipeIndex);
+            itemStack.set(MbtoolDataComponents.STRUCTURE_ROTATION.get(), this.rotation);
             
             // Get build position
             BlockPos buildPos = getBuildPosition(player, structure, this.rotation);

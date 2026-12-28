@@ -8,6 +8,7 @@ import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.GenericStack;
 import appeng.hooks.ticking.TickHandler;
 import igentuman.mbtool.Mbtool;
+import igentuman.mbtool.config.MbtoolConfig;
 import igentuman.mbtool.item.MultibuilderItem;
 import igentuman.mbtool.item.StructureRequestItem;
 import igentuman.mbtool.registration.MbtoolDataComponents;
@@ -46,22 +47,23 @@ public final class StructureCraftingManager {
 
     public static void request(ServerPlayer player, ItemStack tool, MultiblockStructure structure,
                                Map<Block, Integer> requiredBlocks, BlockReplacementPreferences preferences) {
+        if (!MbtoolConfig.isAe2IntegrationEnabled()) return;
+        String structureName = structure.getName();
+        if (structureName == null || structureName.isBlank()) {
+            player.sendSystemMessage(Component.translatable("message.mbtool.invalid_structure"));
+            return;
+        }
         preferences = (preferences == null ? BlockReplacementPreferences.EMPTY : preferences)
                 .validated(BlockEquivalencyManager.getGroups());
         if (!(tool.getItem() instanceof MultibuilderItem item) || !item.isMeAccessAllowed(tool)) {
             player.sendSystemMessage(Component.translatable("message.mbtool.structure_craft.me_disabled"));
             return;
         }
-        AE2Helper.GridContext terminal = AE2Helper.getPlayerGridContext(player);
+        AE2Helper.GridContext terminal = AE2Helper.getPlayerGridContext(player, true);
         if (terminal == null) {
             player.sendSystemMessage(Component.translatable("message.mbtool.autocrafting_no_grid"));
             return;
         }
-        if (terminal.slot() < 0) {
-            player.sendSystemMessage(Component.translatable("message.mbtool.structure_craft.terminal_slot"));
-            return;
-        }
-        String structureName = structure.getName() != null ? structure.getName() : "mbtool.structure.unknown";
         MinecraftServer server = player.level().getServer();
         CraftingJobLedger ledger = CraftingJobLedger.get(server);
         Component name = StructureRequestItem.structureName(structureName);
@@ -192,12 +194,15 @@ public final class StructureCraftingManager {
         CraftingJobLedger ledger = CraftingJobLedger.get(server);
         CraftingJobLedger.Job job = ledger.jobs.get(request);
         if (job == null || !job.active() || !job.output.equals(key)) return;
+        if (!CraftingJobTracker.bind(job, cpu)) {
+            var link = result.link();
+            if (link == null) return;
+            job.link = link;
+            job.craftingId = link.getCraftingID();
+        }
         job.amount = plan.finalOutput().amount();
-        job.link = result.link();
-        job.craftingId = result.link().getCraftingID();
         job.stage = CraftingJobLedger.Stage.CRAFTING;
         job.display = "crafting";
-        CraftingJobTracker.bind(job, cpu);
         ledger.setDirty();
     }
 

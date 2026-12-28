@@ -80,7 +80,7 @@ public class MultiblockBuilder {
                     worldPos.getX(), worldPos.getY(), worldPos.getZ()));
             }
 
-            if (!canPlayerPlaceBlockAt(level, player, worldPos, rotateBlockState(blockState, rotation))) {
+            if (!level.mayInteract(player, worldPos)) {
                 return new BuildResult(false, Component.translatable("message.mbtool.cannot_place_protected",
                     worldPos.getX(), worldPos.getY(), worldPos.getZ()));
             }
@@ -251,7 +251,27 @@ public class MultiblockBuilder {
             }
         }
         
-        // All checks passed, start building
+        Map<BlockPos, BlockState> placements = new LinkedHashMap<>();
+        for (var entry : structure.getBlocks().entrySet()) {
+            BlockPos relativePos = entry.getKey();
+            BlockState state = entry.getValue();
+            if (state.isAir() || skippedPositions.contains(relativePos)) continue;
+
+            BlockPos worldPos = centerPos.offset(rotateBlockPos(relativePos, structure, rotation));
+            BlockState finalState = rotateBlockState(state, rotation);
+            Block replacement = isCreative
+                    ? preferences.preferred(state.getBlock(), replacementGroups)
+                    : plannedReplacements.get(relativePos);
+            if (replacement != null && replacement != finalState.getBlock()) {
+                finalState = createReplacementBlockState(finalState, replacement);
+            }
+            if (!BlockProtection.canPlace(level, player, worldPos, finalState)) {
+                return new BuildResult(false, Component.translatable("message.mbtool.cannot_place_protected",
+                        worldPos.getX(), worldPos.getY(), worldPos.getZ()));
+            }
+            placements.put(worldPos, finalState);
+        }
+
         int blocksPlaced = 0;
         
         // Consume materials from inventory and AE2 (skip for creative mode)
@@ -279,32 +299,9 @@ public class MultiblockBuilder {
             }
         }
         
-        // Place blocks
-        for (Map.Entry<BlockPos, BlockState> entry : structure.getBlocks().entrySet()) {
-            BlockPos relativePos = entry.getKey();
-            BlockState blockState = entry.getValue();
-            
-            // Skip air blocks and positions kept due to ignored collisions
-            if (blockState.isAir() || skippedPositions.contains(relativePos)) {
-                continue;
-            }
-            
-            // Apply rotation to position and block state
-            BlockPos rotatedRelativePos = rotateBlockPos(relativePos, structure, rotation);
-            BlockPos worldPos = centerPos.offset(rotatedRelativePos);
-            BlockState rotatedBlockState = rotateBlockState(blockState, rotation);
-            
-            // Creative placement uses the same preference without requiring materials.
-            BlockState finalBlockState = rotatedBlockState;
-            Block replacementBlock = isCreative
-                    ? preferences.preferred(blockState.getBlock(), replacementGroups)
-                    : plannedReplacements.get(relativePos);
-            if (replacementBlock != null && replacementBlock != rotatedBlockState.getBlock()) {
-                // Preserve compatible (rotated) properties on the substituted block
-                finalBlockState = createReplacementBlockState(rotatedBlockState, replacementBlock);
-            }
-            
-            // Place the block using player-respecting method
+        for (var entry : placements.entrySet()) {
+            BlockPos worldPos = entry.getKey();
+            BlockState finalBlockState = entry.getValue();
             if (placeBlockAsPlayer(level, player, worldPos, finalBlockState)) {
                 blocksPlaced++;
                 
@@ -351,12 +348,12 @@ public class MultiblockBuilder {
     }
 
     private static boolean isMeAutocraftingEnabled(ItemStack multibuilderStack) {
-        if (!ModUtil.isAe2Loaded()) return false;
+        if (!ModUtil.isAe2Loaded() || !MbtoolConfig.isAe2IntegrationEnabled()) return false;
         return MultibuilderItem.isMeAutocraftingEnabled(multibuilderStack);
     }
 
     private static boolean isAllowedMEAccess(ItemStack multibuilderStack) {
-        if (!ModUtil.isAe2Loaded()) {
+        if (!ModUtil.isAe2Loaded() || !MbtoolConfig.isAe2IntegrationEnabled()) {
             return false;
         }
         if (multibuilderStack.getItem() instanceof MultibuilderItem item) {
@@ -374,37 +371,13 @@ public class MultiblockBuilder {
     }
 
     /**
-     * Checks if a player can place a block at the given position (respects claim systems)
-     * @param level The world level
-     * @param player The player attempting to place the block
-     * @param pos The position to check
-     * @param blockState The block state to place
-     * @return true if the player can place the block, false otherwise
-     */
-    private static boolean canPlayerPlaceBlockAt(Level level, Player player, BlockPos pos, BlockState blockState) {
-        // Check if the player can interact with this position
-        // This method respects claim systems like FTB Chunks, WorldGuard, etc.
-        return level.mayInteract(player, pos);
-    }
-    
-    /**
-     * Places a block as if the player placed it, respecting claim systems and protection mods
-     * @param level The world level
-     * @param player The player placing the block
-     * @param pos The position to place the block
-     * @param blockState The block state to place
-     * @return true if the block was successfully placed, false otherwise
+     * Places a block already approved by the protection preflight and notifies its placement callback.
      */
     private static boolean placeBlockAsPlayer(Level level, Player player, BlockPos pos, BlockState blockState) {
-        // First check if the player can place the block at this position
-        if (!canPlayerPlaceBlockAt(level, player, pos, blockState)) {
-            return false;
-        }
-        
         // Place the block with proper flags (3 = update neighbors and clients)
         boolean success = level.setBlock(pos, blockState, 3);
         
-        if (success && level instanceof ServerLevel serverLevel) {
+        if (success && level instanceof ServerLevel) {
             // Notify the block that it was placed by a player
             Block block = blockState.getBlock();
             block.setPlacedBy(level, pos, blockState, player, new ItemStack(block.asItem()));
@@ -480,7 +453,7 @@ public class MultiblockBuilder {
     /**
      * Applies rotation to a block position relative to structure origin
      */
-    private static BlockPos rotateBlockPos(BlockPos relativePos, MultiblockStructure structure, int rotation) {
+    static BlockPos rotateBlockPos(BlockPos relativePos, MultiblockStructure structure, int rotation) {
         if (rotation == 0) return relativePos;
         
         // Convert to structure-relative coordinates (same as PreviewRenderer)

@@ -1,6 +1,7 @@
 package igentuman.mbtool.util;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.UUIDUtil;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.phys.AABB;
 
@@ -40,7 +41,7 @@ public class PlacedStructure {
             tag.getIntOr("minX", 0), tag.getIntOr("minY", 0), tag.getIntOr("minZ", 0),
             tag.getIntOr("maxX", 0), tag.getIntOr("maxY", 0), tag.getIntOr("maxZ", 0)
         );
-        this.placedBy = UUID.fromString(tag.getStringOr("placedBy", new UUID(0,0).toString()));
+        this.placedBy = tag.read("placedBy", UUIDUtil.LENIENT_CODEC).orElse(new UUID(0, 0));
         this.placedTime = tag.getLongOr("placedTime", 0L);
         this.rotation = tag.getIntOr("rotation", 0);
         tag.getLongArray("sharedPositions").ifPresent(positions -> {
@@ -91,6 +92,9 @@ public class PlacedStructure {
     }
 
     public boolean contains(BlockPos pos) {
-        return boundingBox.contains(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
+        // Saved bounds store the coordinates of the outermost blocks, inclusive on both sides.
+        return pos.getX() >= boundingBox.minX && pos.getX() <= boundingBox.maxX
+                && pos.getY() >= boundingBox.minY && pos.getY() <= boundingBox.maxY
+                && pos.getZ() >= boundingBox.minZ && pos.getZ() <= boundingBox.maxZ;
     }
 }

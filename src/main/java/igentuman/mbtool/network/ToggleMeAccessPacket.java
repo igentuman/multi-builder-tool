@@ -20,7 +20,7 @@ public class ToggleMeAccessPacket implements CustomPacketPayload {
 
     public static final StreamCodec<RegistryFriendlyByteBuf, ToggleMeAccessPacket> STREAM_CODEC = StreamCodec.composite(
         ByteBufCodecs.BOOL, ToggleMeAccessPacket::meAccess,
-        ByteBufCodecs.VAR_INT.map(i -> InteractionHand.values()[i], InteractionHand::ordinal), ToggleMeAccessPacket::hand,
+        InteractionHand.STREAM_CODEC, ToggleMeAccessPacket::hand,
         ToggleMeAccessPacket::new
     );
 

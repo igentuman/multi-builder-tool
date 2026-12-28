@@ -27,7 +27,8 @@ public class PlacedStructuresManager {
     public static void addPlacedStructure(ItemStack multibuilderStack, String structureId, AABB boundingBox, UUID placedBy,
                                           int rotation, java.util.Collection<BlockPos> sharedPositions) {
         if(structureId == null) return;
-        CompoundTag tag = multibuilderStack.getOrDefault(MbtoolDataComponents.PLACED_STRUCTURES.get(), new CompoundTag());
+        CompoundTag existing = multibuilderStack.get(MbtoolDataComponents.PLACED_STRUCTURES.get());
+        CompoundTag tag = existing == null ? new CompoundTag() : existing.copy();
         ListTag structuresList = tag.getListOrEmpty(NBT_KEY);
         
         PlacedStructure structure = new PlacedStructure(structureId, boundingBox, placedBy, rotation, sharedPositions);
@@ -80,11 +81,12 @@ public class PlacedStructuresManager {
      * Remove a placed structure from the multibuilder tool's Data Components
      */
     public static boolean removePlacedStructure(ItemStack multibuilderStack, PlacedStructure structureToRemove) {
-        CompoundTag tag = multibuilderStack.get(MbtoolDataComponents.PLACED_STRUCTURES.get());
+        CompoundTag existing = multibuilderStack.get(MbtoolDataComponents.PLACED_STRUCTURES.get());
         
-        if (tag == null || !tag.contains(NBT_KEY)) {
+        if (existing == null || !existing.contains(NBT_KEY)) {
             return false;
         }
+        CompoundTag tag = existing.copy();
         
         ListTag structuresList = tag.getListOrEmpty(NBT_KEY);
         ListTag newStructuresList = new ListTag();

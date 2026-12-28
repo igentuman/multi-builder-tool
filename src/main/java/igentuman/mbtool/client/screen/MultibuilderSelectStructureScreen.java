@@ -26,6 +26,7 @@ import igentuman.mbtool.util.MultiblockStructure;
 import igentuman.mbtool.util.MultiblocksProvider;
 import igentuman.mbtool.util.TextUtils;
 import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -96,7 +97,9 @@ public class MultibuilderSelectStructureScreen<T extends AbstractContainerMenu> 
     }
 
     private static boolean ae2Available() {
-        return ModUtil.isAe2Loaded() && MbtoolConfig.isAe2IntegrationEnabled();
+        var connection = Minecraft.getInstance().getConnection();
+        return ModUtil.isAe2Loaded() && MbtoolConfig.isAe2IntegrationEnabled()
+                && connection != null && connection.hasChannel(RequestStructureCraftPacket.TYPE);
     }
 
     @Override

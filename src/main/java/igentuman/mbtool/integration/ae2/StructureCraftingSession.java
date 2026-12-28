@@ -10,7 +10,6 @@ import appeng.api.networking.IManagedGridNode;
 import appeng.api.networking.crafting.CraftingJobStatus;
 import appeng.api.networking.crafting.ICraftingCPU;
 import appeng.api.networking.crafting.ICraftingProvider;
-import appeng.api.networking.security.IActionHost;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.AEKey;
@@ -18,7 +17,7 @@ import appeng.api.stacks.GenericStack;
 import appeng.api.stacks.KeyCounter;
 import appeng.api.storage.MEStorage;
 import appeng.me.cluster.implementations.CraftingCPUCluster;
-import appeng.menu.locator.MenuLocators;
+import appeng.menu.locator.ItemMenuHostLocator;
 import appeng.menu.me.crafting.CraftAmountMenu;
 import appeng.menu.me.crafting.CraftConfirmMenu;
 import igentuman.mbtool.Mbtool;
@@ -41,7 +40,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 
-final class StructureCraftingSession implements IActionHost {
+final class StructureCraftingSession {
     private enum State { CONNECTING, CONFIRMING, CRAFTING }
 
     private static final int CONNECT_TIMEOUT_TICKS = 100;
@@ -147,11 +146,6 @@ final class StructureCraftingSession implements IActionHost {
         CraftingJobLedger.get(server).setDirty();
     }
 
-    @Override
-    public @Nullable IGridNode getActionableNode() {
-        return node.getNode();
-    }
-
     private @Nullable IGrid grid() {
         IGridNode own = node.getNode();
         return own == null ? null : own.getGrid();
@@ -218,8 +212,8 @@ final class StructureCraftingSession implements IActionHost {
                 job.display = "connecting";
                 if (player != null && grid.getCraftingService().isCraftable(resultKey)) {
                     AE2Helper.GridContext terminal = AE2Helper.getPlayerGridContext(player);
-                    if (terminal == null || terminal.grid() != grid || terminal.slot() < 0
-                            || !openConfirmMenu(player, terminal.slot())) {
+                    if (terminal == null || terminal.grid() != grid
+                            || !openConfirmMenu(player, terminal.locator())) {
                         message(player, "message.mbtool.structure_craft.menu_failed");
                         job.finish(CraftingJobLedger.Stage.FAILED);
                     } else {
@@ -245,8 +239,8 @@ final class StructureCraftingSession implements IActionHost {
         stateTicks = 0;
     }
 
-    private boolean openConfirmMenu(ServerPlayer player, int terminalSlot) {
-        CraftAmountMenu.open(player, MenuLocators.forInventorySlot(terminalSlot), resultKey, 1);
+    private boolean openConfirmMenu(ServerPlayer player, ItemMenuHostLocator locator) {
+        CraftAmountMenu.open(player, locator, resultKey, 1);
         if (!(player.containerMenu instanceof CraftAmountMenu amountMenu)) return false;
         amountMenu.confirm(1, false, false);
         if (!(player.containerMenu instanceof CraftConfirmMenu)) return false;
@@ -277,7 +271,7 @@ final class StructureCraftingSession implements IActionHost {
     private void flushReturned(IGrid grid) {
         if (returned.isEmpty()) return;
         MEStorage storage = grid.getStorageService().getInventory();
-        IActionSource source = IActionSource.ofMachine(this);
+        IActionSource source = IActionSource.empty();
         for (AEKey key : List.copyOf(returned.keySet())) {
             long amount = returned.get(key);
             if (amount <= 0) continue;

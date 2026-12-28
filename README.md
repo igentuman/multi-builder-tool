@@ -1,14 +1,14 @@
 # Multi Builder Tool
 
-A Minecraft NeoForge mod for Minecraft 1.21.1 that adds a powerful tool for building multiblock structures with a single click.
+A NeoForge mod for Minecraft 26.1.2 that builds multiblock structures with a single click.
 
 ## 📋 Project Information
 
 - **Mod ID**: `mbtool`
 - **Display Name**: Multibuilder Tool
 - **Version**: 1.1.22
-- **Minecraft Version**: 1.21.1
-- **NeoForge Version**: 21.1.199
+- **Minecraft Version**: 26.1.2
+- **NeoForge Version**: 26.1.2.129
 - **Java Version**: 21
 - **License**: MIT
 - **Author**: igentuman
@@ -47,6 +47,38 @@ A Minecraft NeoForge mod for Minecraft 1.21.1 that adds a powerful tool for buil
 4. **Charge Tool** - Ensure the tool has enough energy (FE/Forge Energy).
 5. **Build** - Click on a block in the world to place the selected multiblock structure.
 
+## KubeJS structure scripts
+
+Put structure scripts in `kubejs/server_scripts/`. The event runs when the server loads or reloads datapacks. Edit the existing `event.structures` list with `add`, `removeIf`, or `clear`.
+
+```js
+MbtoolKJSEvents.InitMbtoolStructures(event => {
+    event.structures.removeIf(structure =>
+        structure.getId().toString() === 'mbtool:mbtool_structures/house_1.nbt'
+    )
+})
+```
+
+To add a structure, give it a unique resource ID and a filename.
+
+```js
+const Identifier = Java.loadClass('net.minecraft.resources.Identifier')
+const MultiblockStructure = Java.loadClass('igentuman.mbtool.util.MultiblockStructure')
+
+MbtoolKJSEvents.InitMbtoolStructures(event => {
+    const nbt = NBT.compoundTag({
+        size: [1, 1, 1],
+        palette: [{ Name: 'minecraft:stone' }],
+        blocks: [{ pos: [0, 0, 0], state: 0 }],
+        entities: []
+    })
+    const id = Identifier.parse('kubejs:mbtool_structures/stone.nbt')
+    event.structures.add(new MultiblockStructure(id, nbt, 'stone.nbt'))
+})
+```
+
+Each reload starts from the datapack structures. The loader skips structures that refer to missing blocks.
+
 ## 🔧 Configuration
 
 The mod includes configurable energy settings (found in `serverconfig/mbtool-server.toml` or `commonconfig/mbtool-common.toml`):
@@ -82,7 +114,7 @@ src/main/java/igentuman/mbtool/
 ## 🛠️ Development Setup
 
 ### Prerequisites
-- Java 21 JDK
+- Java 25 JDK
 - IntelliJ IDEA (recommended)
 - Git
 
@@ -111,8 +143,8 @@ src/main/java/igentuman/mbtool/
 ## 📦 Dependencies
 
 ### Required Dependencies
-- **NeoForge**: 21.1.199+
-- **Minecraft**: 1.21.1+
+- **NeoForge**: 26.1.2.129+
+- **Minecraft**: 26.1.2
 - **Architectury**: 13.0.8+
 
 ### Optional/Integration Dependencies

@@ -1,24 +1,23 @@
 package igentuman.mbtool.integration.ae2;
 
 import appeng.api.config.Actionable;
-import appeng.api.implementations.menuobjects.ItemMenuHost;
 import appeng.api.networking.IGrid;
 import appeng.menu.locator.ItemMenuHostLocator;
 import appeng.menu.locator.MenuLocators;
 import appeng.api.networking.crafting.*;
-import appeng.api.networking.security.IActionHost;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.KeyCounter;
 import appeng.api.storage.MEStorage;
 import appeng.items.tools.powered.WirelessTerminalItem;
-import igentuman.mbtool.integration.curios.CuriosHelper;
-import igentuman.mbtool.util.ModUtil;
+import appeng.integration.modules.curios.CuriosIntegration;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 
+import java.util.function.Consumer;
 
 public class AE2Helper {
 
@@ -36,44 +35,40 @@ public class AE2Helper {
         FAILED               // Generic failure
     }
 
-    /**
-     * The player's ME grid via a powered wireless terminal, with the terminal's IActionHost (needed so
-     * crafting calculations can see network storage). {@code slot} is the terminal's player inventory
-     * slot, or -1 when it is equipped as a curio (AE2 cannot open its confirmation menu from there).
-     */
-    record GridContext(IGrid grid, IActionHost actionHost, int slot) {}
+    record GridContext(IGrid grid, ItemMenuHostLocator locator) {}
 
     static GridContext getPlayerGridContext(ServerPlayer player) {
-        // Main inventory, armor and offhand (0..40): slots AE2 can open a terminal menu from.
+        return getPlayerGridContext(player, false);
+    }
+
+    static GridContext getPlayerGridContext(ServerPlayer player, boolean reportErrors) {
+        Consumer<Component> errors = reportErrors ? player::sendOverlayMessage : msg -> {};
         int slots = Math.min(Inventory.SLOT_OFFHAND + 1, player.getInventory().getContainerSize());
         for (int i = 0; i < slots; i++) {
-            ItemStack itemStack = player.getInventory().getItem(i);
-            if (itemStack.getItem() instanceof WirelessTerminalItem terminal && terminal.hasPower(player, 1, itemStack)) {
-                IGrid grid = terminal.getLinkedGrid(itemStack, player.level(), component -> {});
-                if (grid != null) {
-                    ItemMenuHostLocator locator = MenuLocators.forInventorySlot(i);
-                    ItemMenuHost menuHost = terminal.getMenuHost(player, locator, null);
-                    if (menuHost instanceof IActionHost actionHost) {
-                        var node = actionHost.getActionableNode();
-                        if (node != null && node.isActive()) return new GridContext(grid, actionHost, i);
-                    }
-                }
-            }
+            GridContext context = terminalContext(player, MenuLocators.forInventorySlot(i), errors);
+            if (context != null) return context;
         }
-        if (ModUtil.isCuriosLoaded()) {
-            for (ItemStack itemStack : CuriosHelper.getEquippedCuriosItems(player)) {
-                if (itemStack.getItem() instanceof WirelessTerminalItem terminal && terminal.hasPower(player, 1, itemStack)) {
-                    IGrid grid = terminal.getLinkedGrid(itemStack, player.level(), component -> {});
-                    if (grid != null) {
-                        // Curios items don't have a standard inventory slot; fall back to grid pivot node
-                        IActionHost actionHost = grid.getPivot() != null
-                                && grid.getPivot().getOwner() instanceof IActionHost ah ? ah : null;
-                        return new GridContext(grid, actionHost, -1);
-                    }
-                }
-            }
+        // Use the same capability and slot numbering as AE2's Curios menu locator.
+        var curios = player.getCapability(CuriosIntegration.ITEM_HANDLER);
+        for (int i = 0; curios != null && i < curios.size(); i++) {
+            GridContext context = terminalContext(player, MenuLocators.forCurioSlot(i), errors);
+            if (context != null) return context;
         }
         return null;
+    }
+
+    private static GridContext terminalContext(ServerPlayer player, ItemMenuHostLocator locator,
+                                               Consumer<Component> errors) {
+        ItemStack stack = locator.locateItem(player);
+        if (!(stack.getItem() instanceof WirelessTerminalItem terminal) || !terminal.hasPower(player, 1, stack)) {
+            return null;
+        }
+        IGrid grid = terminal.getLinkedGrid(stack, player.level(), errors);
+        if (grid == null) return null;
+
+        var host = terminal.getMenuHost(player, locator, null);
+        var node = host == null ? null : host.getActionableNode();
+        return node != null && node.isActive() ? new GridContext(grid, locator) : null;
     }
 
     public static long getAvailableAmount(ServerPlayer player, Block requiredBlock) {

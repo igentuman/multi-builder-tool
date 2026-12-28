@@ -80,6 +80,11 @@ public class SyncRuntimeStructurePacket implements CustomPacketPayload {
             if (!(itemStack.getItem() instanceof MultibuilderItem multibuilderItem)) {
                 return;
             }
+
+            if (this.rotation < 0 || this.rotation > 3) {
+                player.sendSystemMessage(Component.translatable("message.mbtool.invalid_structure"));
+                return;
+            }
             
             // Create MultiblockStructure from received NBT
             MultiblockStructure structure;

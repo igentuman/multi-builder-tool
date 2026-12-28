@@ -165,7 +165,7 @@ public final class CraftingJobTracker {
             if (!job.active()) continue;
             try {
                 if (job.stage == Stage.CRAFTING) pollCrafting(server, job);
-                else if (job.session.isEmpty()) job.finish(Stage.CANCELLED); // pre-submit request lost its provider
+                else if (job.session.isEmpty()) job.finish(Stage.FAILED);
                 job.errorPolls = 0;
             } catch (Exception exception) {
                 job.display = "disconnected";
@@ -192,6 +192,7 @@ public final class CraftingJobTracker {
     }
 
     public static void sync(ServerPlayer player) {
+        if (!player.connection.hasChannel(SyncCraftingJobsPacket.TYPE)) return;
         ListTag jobs = new ListTag();
         long now = System.currentTimeMillis();
         get(player.level().getServer()).jobs.values().stream()

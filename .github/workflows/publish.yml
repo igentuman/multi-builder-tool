@@ -25,6 +25,7 @@ permissions:
 
 jobs:
   publish:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.release.target_commitish == '26.1' }}
     runs-on: ubuntu-latest
     env:
       CURSEFORGE_PROJECT_ID: '827020'
@@ -37,7 +38,7 @@ jobs:
       - name: Checkout publish tooling
         uses: actions/checkout@v7
         with:
-          ref: 26.1
+          ref: '26.1'
           path: .publish-tooling
 
       - name: Set up Java 25

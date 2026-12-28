@@ -62,50 +62,49 @@ public class NetworkHandler {
             SyncBlockEquivalencyPacket::handle
         );
 
-        if(ModUtil.isAe2Loaded()) {
-            registrar.playToServer(
+        PayloadRegistrar optional = registrar.optional();
+        if (ModUtil.isAe2Loaded()) {
+            optional.playToServer(
                 RequestStructureCraftPacket.TYPE,
                 RequestStructureCraftPacket.STREAM_CODEC,
                 RequestStructureCraftPacket::handle
             );
 
-            registrar.playToServer(
+            optional.playToServer(
                 CancelCraftingJobsPacket.TYPE,
                 CancelCraftingJobsPacket.STREAM_CODEC,
                 CancelCraftingJobsPacket::handle
             );
 
-            registrar.playToClient(
+            optional.playToClient(
                 SyncCraftingJobsPacket.TYPE,
                 SyncCraftingJobsPacket.STREAM_CODEC,
                 SyncCraftingJobsPacket::handle
             );
 
-            registrar.playToServer(
+            optional.playToServer(
                 ToggleMeAccessPacket.TYPE,
                 ToggleMeAccessPacket.STREAM_CODEC,
                 ToggleMeAccessPacket::handle
             );
 
-            registrar.playToServer(
+            optional.playToServer(
                 ToggleMeAutocraftPacket.TYPE,
                 ToggleMeAutocraftPacket.STREAM_CODEC,
                 ToggleMeAutocraftPacket::handle
             );
 
-            registrar.playToServer(
+            optional.playToServer(
                 PacketAE2PatternTransfer.TYPE,
                 PacketAE2PatternTransfer.STREAM_CODEC,
                 PacketAE2PatternTransfer::handle
             );
         }
-        // Shared by the JEI and EMI "+" transfer buttons.
-        if(ModUtil.isJEILoaded() || ModUtil.isEMILoaded()) {
-            registrar.playToServer(
-                    PacketJeiRecipeTransfer.TYPE,
-                    PacketJeiRecipeTransfer.STREAM_CODEC,
-                    PacketJeiRecipeTransfer::handle
-            );
-        }
+        // The transfer handler only needs the tool inventory, even on a server without a recipe viewer.
+        optional.playToServer(
+            PacketJeiRecipeTransfer.TYPE,
+            PacketJeiRecipeTransfer.STREAM_CODEC,
+            PacketJeiRecipeTransfer::handle
+        );
     }
 }
