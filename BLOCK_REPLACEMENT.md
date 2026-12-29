@@ -1,8 +1,43 @@
 # Block Replacement System
 
-The Multi-Builder Tool now supports automatic block replacement during construction. This feature allows you to build structures even when you don't have the exact blocks specified in the structure file.
+Use [KubeJS](#replace-blocks-in-one-structure-with-kubejs) to change which blocks a specific structure requires. Use [config equivalency sets](#configuration) to allow substitutes when you run out of a required block.
 
-## How It Works
+## Replace blocks in one structure with KubeJS
+
+With KubeJS and Blood Magic installed, save this example as `kubejs/server_scripts/mbtool_replacements.js`. It replaces every stone brick block in the tier 3 Blood Altar with mossy stone bricks, even when you have regular stone bricks available.
+
+```js
+MbtoolKJSEvents.InitMbtoolStructures(event => {
+    const Structure = Java.loadClass('igentuman.mbtool.util.MultiblockStructure')
+    const target = 'mbtool:mbtool_structures/blood_magic/blood_magic_altar_3.nbt'
+
+    for (let i = 0; i < event.structures.length; i++) {
+        let structure = event.structures[i]
+        if (String(structure.getId()) !== target) continue
+
+        const nbt = structure.getStructureNbt().copy()
+        const palette = nbt.getList('palette', 10) // 10 is the NBT type for compound tags
+        for (let j = 0; j < palette.size(); j++) {
+            let state = palette.getCompound(j)
+            if (String(state.getString('Name')) === 'minecraft:stone_bricks') {
+                state.putString('Name', 'minecraft:mossy_stone_bricks')
+            }
+        }
+
+        // Rebuild the placement data from the edited palette.
+        event.structures[i] = new Structure(nbt)
+        break
+    }
+})
+```
+
+Run `/reload` and rejoin the world to sync the updated structures. The altar's materials list should now show eight mossy stone bricks. Removing the script and reloading restores the original requirements. Existing builds in the world stay unchanged.
+
+To adapt the script, change `target` and the two block IDs. Use the full structure ID, including subfolders and `.nbt`. For example, `data/mbtool/mbtool_structures/blood_magic/blood_magic_altar_3.nbt` maps to the ID above.
+
+Each palette entry describes a block state shared by all positions that reference it. The loop changes every matching state and keeps its `Properties`. Choose a replacement the multiblock accepts. A missing block ID can cause the entire structure to be skipped.
+
+## How inventory substitution works
 
 When building a multiblock structure, the tool will:
 
@@ -60,7 +95,7 @@ blockEquivalencySets = [
 ]
 ```
 
-## Important Notes
+## Important Notes for Inventory Substitution
 
 - **Property Preservation**: The system attempts to preserve block properties like rotation, facing direction, etc. when replacing blocks
 - **Creative Mode**: Block replacement is disabled in creative mode - you'll always get the exact blocks from the structure
@@ -68,7 +103,7 @@ blockEquivalencySets = [
 - **Order Matters**: The tool will use the first available equivalent block it finds in your inventory
 - **Config Reload**: Changes to the config require a game restart to take effect
 
-## Troubleshooting
+## Troubleshooting Inventory Substitution
 
 - **Invalid Block IDs**: If you specify an invalid block ID, it will be ignored and logged to the console
 - **No Replacement Found**: If no equivalent blocks are available in your inventory, the build will fail with an "insufficient blocks" message
