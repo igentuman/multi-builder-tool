@@ -268,11 +268,14 @@ public class MultiblockBuilder {
             if (replacement != null && replacement != finalState.getBlock()) {
                 finalState = createReplacementBlockState(finalState, replacement);
             }
-            if (!BlockProtection.canPlace(level, player, worldPos, finalState)) {
+            placements.put(worldPos, finalState);
+        }
+
+        for (BlockPos worldPos : placements.keySet()) {
+            if (!BlockProtection.canPlace(level, player, worldPos, placements)) {
                 return new BuildResult(false, Component.translatable("message.mbtool.cannot_place_protected",
                         worldPos.getX(), worldPos.getY(), worldPos.getZ()));
             }
-            placements.put(worldPos, finalState);
         }
 
         // All checks passed, start building
