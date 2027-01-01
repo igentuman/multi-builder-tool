@@ -190,12 +190,11 @@ public final class StructureCraftingManager {
         CraftingJobLedger ledger = CraftingJobLedger.get(server);
         CraftingJobLedger.Job job = ledger.jobs.get(key.getTag().getUUID("request"));
         if (job == null || !job.active() || !job.output.equals(key)) return;
+        // Standalone confirmation jobs have no requester link. The CPU holds the authoritative link.
+        if (!CraftingJobTracker.bind(job, cpu)) return;
         job.amount = plan.finalOutput().amount();
-        job.link = result.link();
-        job.craftingId = result.link().getCraftingID();
         job.stage = CraftingJobLedger.Stage.CRAFTING;
         job.display = "crafting";
-        CraftingJobTracker.bind(job, cpu);
         ledger.setDirty();
     }
 

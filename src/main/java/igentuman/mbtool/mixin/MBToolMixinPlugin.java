@@ -27,6 +27,10 @@ public class MBToolMixinPlugin implements IMixinConfigPlugin {
             return LoadingModList.get().getModFileById("ftbquests") != null
                     && LoadingModList.get().getModFileById("ftblibrary") != null;
         }
+        if (mixinClassName.endsWith(".AdvCraftingCPULogicMixin")) {
+            return LoadingModList.get().getModFileById("ae2") != null
+                    && LoadingModList.get().getModFileById("advanced_ae") != null;
+        }
         if (mixinClassName.endsWith(".CraftingCPUClusterMixin")
                 || mixinClassName.endsWith(".CraftingCpuLogicMixin")) {
             return LoadingModList.get().getModFileById("ae2") != null;

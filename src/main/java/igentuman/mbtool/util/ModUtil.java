@@ -16,6 +16,7 @@ public class ModUtil {
     protected static boolean isNCNLoaded;
     protected static boolean isMMLoaded;
     protected static boolean isAe2Loaded;
+    protected static boolean isAdvancedAeLoaded;
     protected static boolean isCuriosLoaded;
     protected static boolean isJEILoaded;
 
@@ -37,6 +38,7 @@ public class ModUtil {
         isNCNLoaded = ModList.get().isLoaded("nuclearcraft");
         isMMLoaded = ModList.get().isLoaded("mm");
         isAe2Loaded = ModList.get().isLoaded("ae2");
+        isAdvancedAeLoaded = ModList.get().isLoaded("advanced_ae");
         isCuriosLoaded = ModList.get().isLoaded("curios");
         isJEILoaded = ModList.get().isLoaded("jei");
     }
@@ -49,6 +51,11 @@ public class ModUtil {
     public static boolean isAe2Loaded() {
         initialize();
         return isAe2Loaded;
+    }
+
+    public static boolean isAdvancedAeLoaded() {
+        initialize();
+        return isAdvancedAeLoaded;
     }
 
     public static boolean isMMLoaded() {

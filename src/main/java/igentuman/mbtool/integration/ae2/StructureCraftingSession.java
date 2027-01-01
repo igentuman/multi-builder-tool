@@ -17,7 +17,6 @@ import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
 import appeng.api.stacks.KeyCounter;
 import appeng.api.storage.MEStorage;
-import appeng.me.cluster.implementations.CraftingCPUCluster;
 import appeng.menu.locator.MenuLocator;
 import appeng.menu.me.crafting.CraftAmountMenu;
 import appeng.menu.me.crafting.CraftConfirmMenu;
@@ -191,7 +190,6 @@ final class StructureCraftingSession implements IActionHost {
 
         ICraftingCPU cpu = findCpu(grid);
         if (cpu != null) {
-            CraftingJobTracker.bind(job, cpu);
             if (state != State.CRAFTING) enter(State.CRAFTING);
             job.stage = CraftingJobLedger.Stage.CRAFTING;
         }
@@ -274,9 +272,9 @@ final class StructureCraftingSession implements IActionHost {
     private void deliverResults(IGrid grid) {
         if (resultsOwed <= 0 || !returned.isEmpty()) return;
         ICraftingCPU cpu = findCpu(grid);
-        if (cpu instanceof CraftingCPUCluster cluster) {
-            resultsOwed -= StructureCraftingOutput.deliver(cluster.craftingLogic, resultKey, resultsOwed);
-        } else if (cpu == null) {
+        if (cpu != null) {
+            resultsOwed -= StructureCraftingOutput.deliver(cpu, resultKey, resultsOwed);
+        } else {
             resultsOwed = 0;
         }
     }

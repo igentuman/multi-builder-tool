@@ -164,6 +164,10 @@ dependencies {
     runtimeOnly fg.deobf("curse.maven:patchouli-306770:6164575") {
         transitive = false
     }
+
+    implementation fg.deobf("curse.maven:advancedae-1084104:8564205")
+    implementation fg.deobf("curse.maven:advancedae-addon-1600208:8888061")
+
     runtimeOnly fg.deobf("curse.maven:ctm-267602:5983309")
     runtimeOnly fg.deobf("curse.maven:immersive-engineering-231951:5224387")
     compileOnly fg.deobf("curse.maven:immersive-engineering-231951:5224387")

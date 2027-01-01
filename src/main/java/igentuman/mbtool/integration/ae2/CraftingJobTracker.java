@@ -10,6 +10,7 @@ import appeng.me.cluster.implementations.CraftingCPUCluster;
 import igentuman.mbtool.Mbtool;
 import igentuman.mbtool.network.NetworkHandler;
 import igentuman.mbtool.network.SyncCraftingJobsPacket;
+import igentuman.mbtool.util.ModUtil;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
@@ -23,6 +24,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraftforge.network.PacketDistributor;
+import net.pedroksl.advanced_ae.common.cluster.AdvCraftingCPU;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
@@ -106,7 +108,7 @@ public final class CraftingJobTracker {
         ledger.add(job);
         for (ICraftingCPU cpu : ctx.grid().getCraftingService().getCpus()) {
             CraftingJobStatus status = cpu.getJobStatus();
-            ICraftingLink link = cpu instanceof CraftingCPUCluster cluster ? cluster.craftingLogic.getLastLink() : null;
+            ICraftingLink link = lastLink(cpu);
             if (status != null && status.crafting().what().equals(key)
                     && !ledger.tracksCraftingId(link == null ? null : link.getCraftingID()) && bind(job, cpu)) {
                 job.stage = Stage.CRAFTING;
@@ -134,18 +136,30 @@ public final class CraftingJobTracker {
         }
     }
 
+    private static @Nullable ICraftingLink lastLink(ICraftingCPU cpu) {
+        if (cpu instanceof CraftingCPUCluster cluster) return cluster.craftingLogic.getLastLink();
+        if (ModUtil.isAdvancedAeLoaded() && cpu instanceof AdvCraftingCPU advanced) {
+            return advanced.craftingLogic.getLastLink();
+        }
+        return null;
+    }
+
     static boolean bind(Job job, ICraftingCPU cpu) {
-        if (!(cpu instanceof CraftingCPUCluster cluster)) return false;
-        ICraftingLink link = cluster.craftingLogic.getLastLink();
+        ICraftingLink link = lastLink(cpu);
         if (link == null) return false;
         if (job.craftingId != null && !job.craftingId.equals(link.getCraftingID())) return false;
         job.craftingId = link.getCraftingID();
         job.link = link;
-        job.grid = cluster.getGrid();
-        var entities = cluster.getBlockEntities();
-        if (entities.hasNext() && cluster.getLevel() instanceof ServerLevel level) {
-            job.cpu = location(level, entities.next().getBlockPos());
-            job.network = job.cpu.copy();
+        if (cpu instanceof CraftingCPUCluster cluster) {
+            job.grid = cluster.getGrid();
+            var entities = cluster.getBlockEntities();
+            if (entities.hasNext() && cluster.getLevel() instanceof ServerLevel level) {
+                job.cpu = location(level, entities.next().getBlockPos());
+                job.network = job.cpu.copy();
+            }
+        } else if (ModUtil.isAdvancedAeLoaded() && cpu instanceof AdvCraftingCPU advanced) {
+            // Quantum CPUs are allocated per job. Keep the saved network location for reconnects.
+            job.grid = advanced.getGrid();
         }
         return true;
     }
@@ -160,8 +174,8 @@ public final class CraftingJobTracker {
                 System.currentTimeMillis() - job.lastProgressAt > 60_000 ? "stalled" : "crafting";
     }
 
-    public static void recordFinished(MinecraftServer server, CraftingCPUCluster cpu, boolean successful) {
-        ICraftingLink link = cpu.craftingLogic.getLastLink();
+    public static void recordFinished(MinecraftServer server, ICraftingCPU cpu, boolean successful) {
+        ICraftingLink link = lastLink(cpu);
         if (link == null) return;
         CraftingJobLedger ledger = get(server);
         for (Job job : ledger.jobs.values()) {
@@ -189,7 +203,7 @@ public final class CraftingJobTracker {
         if (grid == null || grid.getPivot() == null || !grid.getPivot().isActive()) return false;
         for (ICraftingCPU cpu : grid.getCraftingService().getCpus()) {
             if (cpu.getJobStatus() != null && bind(job, cpu)) {
-                pollCpu(job, true, (CraftingCPUCluster) cpu);
+                pollCpu(job, true, cpu);
                 return true;
             }
         }
@@ -197,18 +211,20 @@ public final class CraftingJobTracker {
         return true;
     }
 
-    static void pollCpu(Job job, boolean loaded, CraftingCPUCluster cluster) {
+    static void pollCpu(Job job, boolean loaded, ICraftingCPU cpu) {
         if (!loaded) { job.display = job.cancelRequested ? "cancelling" : "disconnected"; return; }
-        if (cluster != null && bind(job, cluster)) {
+        if (cpu != null && bind(job, cpu)) {
             if (job.link.isDone()) { job.finish(Stage.COMPLETED); return; }
             if (job.link.isCanceled()) { job.finish(Stage.CANCELLED); return; }
             if (job.cancelRequested) {
-                cluster.cancelJob();
+                cpu.cancelJob();
                 job.finish(Stage.CANCELLED);
                 return;
             }
-            if (!cluster.isActive()) { job.display = "disconnected"; return; }
-            CraftingJobStatus status = cluster.getJobStatus();
+            boolean active = cpu instanceof CraftingCPUCluster cluster ? cluster.isActive()
+                    : ModUtil.isAdvancedAeLoaded() && cpu instanceof AdvCraftingCPU advanced && advanced.isActive();
+            if (!active) { job.display = "disconnected"; return; }
+            CraftingJobStatus status = cpu.getJobStatus();
             if (status != null) { updateProgress(job, status); return; }
         }
         job.display = "disconnected";
